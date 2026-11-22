@@ -1,0 +1,78 @@
+# Daily encrypted database backup, emailed as an attachment.
+# Setup and restore guide: docs/backup.md
+#
+# The backup goes ONLY to email. It is deliberately not uploaded as a GitHub
+# artifact: this repository is public, and any signed-in GitHub user could
+# download an artifact and attack its password offline.
+name: Daily database backup
+
+on:
+  schedule:
+    # 23:17 UTC = 02:47 Tehran. Off the hour, because GitHub delays jobs queued on the hour.
+    - cron: "17 23 * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/backup
+
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
+        with:
+          version: 2.122.1
+
+      - name: Install 7-Zip if missing
+        run: command -v 7z >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq p7zip-full)
+
+      # A step timeout marks the step "failed" (not "cancelled"), so the
+      # failure email below still goes out if the dump hangs.
+      - name: Dump, check and encrypt
+        id: dump
+        timeout-minutes: 20
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          BACKUP_ZIP_PASSWORD: ${{ secrets.BACKUP_ZIP_PASSWORD }}
+          BACKUP_DIR: ${{ runner.temp }}/backup-out
+        run: bash scripts/backup/db-backup.sh
+
+      # Exits 3 (step fails, job shows red) when the archive is too big to
+      # attach; it has then already emailed a "not delivered" notice.
+      - name: Email the backup
+        id: email
+        timeout-minutes: 5
+        env:
+          ARCHIVE: ${{ steps.dump.outputs.archive }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USERNAME: ${{ secrets.SMTP_USERNAME }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          BACKUP_EMAIL_TO: ${{ secrets.BACKUP_EMAIL_TO }}
+          BACKUP_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          BACKUP_GUIDE_URL: ${{ github.server_url }}/${{ github.repository }}/blob/${{ github.ref_name }}/docs/backup.md
+        run: python3 scripts/backup/send-backup-email.py success "$ARCHIVE"
+
+      - name: Email a failure notice
+        if: (failure() || cancelled()) && steps.email.outputs.sent != 'too-big'
+        timeout-minutes: 5
+        env:
+          FAILED_STEP: ${{ steps.dump.outcome == 'success' && 'email' || 'dump' }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USERNAME: ${{ secrets.SMTP_USERNAME }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          BACKUP_EMAIL_TO: ${{ secrets.BACKUP_EMAIL_TO }}
+          BACKUP_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          BACKUP_GUIDE_URL: ${{ github.server_url }}/${{ github.repository }}/blob/${{ github.ref_name }}/docs/backup.md
+        run: python3 scripts/backup/send-backup-email.py failure

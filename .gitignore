@@ -43,3 +43,6 @@ next-env.d.ts
 
 # local Claude Code tooling
 /.claude/
+
+# python
+__pycache__/
