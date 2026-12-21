@@ -15,6 +15,16 @@ function review(db:SupabaseClient,b:PersonalBot){
 async function chunks(api:BotApi,chat:string,text:string,message:string){
   for(const part of text.match(/[\s\S]{1,1900}/gu)??[])await api.send(chat,part,undefined,message);
 }
+/** Payee not in «اشخاص»: one button per similar existing person (name shares a word), then «شخص جدید» with the name read
+ *  from the slip — the same choice the site's review sheet offers. The id prefix keeps callback_data under 64 bytes. */
+function personButtons(i:Review['items'][number],d:Review,key:string){
+  const heard=String(i.cards[0].fields.new_person_name||'').trim();
+  const words=heard.split(/\s+/).filter(w=>w.length>1);
+  const similar=d.people.filter(p=>words.some(w=>p.name.includes(w))).slice(0,4);
+  const rows=similar.map(p=>[{text:p.name,callback_data:'pick:'+key+':'+p.id.slice(0,8)}]);
+  rows.push([{text:'شخص جدید: '+heard.slice(0,40),callback_data:'new:'+key}]);
+  return rows;
+}
 async function show(api:BotApi,chat:string,d:Review){
   const i=d.items[0], key=i.id+':'+i.revision;
   const text=preview(i,d);
@@ -26,6 +36,8 @@ async function show(api:BotApi,chat:string,d:Review){
   }
   const actions=[{text:'ثبت موقت',callback_data:'hold:'+key}];
   if(approvable(i,d))actions.push({text:'تأیید و ثبت',callback_data:'approve:'+key});
+  const askWho=i.cards.length===1&&['payment','receipt','cheque'].includes(i.cards[0].kind)&&!i.cards[0].fields.person_id&&!!i.cards[0].fields.new_person_name;
+  const who=askWho?personButtons(i,d,key):[];
   const warnings=i.files.some(f=>f.duplicate)?'فایل تکراری است. در داشبورد بررسی کنید.\n':'';
   if(edit){
     const c=i.cards[0],fields={...c.fields};
@@ -38,7 +50,7 @@ async function show(api:BotApi,chat:string,d:Review){
   if(!edit||edit.length>3500)await chunks(api,chat,text||'متن قابل تشخیص نبود.',d.message);
   const hint=actions.length===1?'برای تکمیل مشخصات یا بررسی چند ردیف، در داشبورد به پیام‌ها بروید.':destination(i.cards[0])==='project'?'مقصد ثبت، خود پروژه است.':'پس از بررسی تأیید کنید.';
   await api.send(chat,d.project+' · در انتظار تأیید\n'+hint+(edit&&edit.length<=3500?'\n\n'+edit:''),
-    {inline_keyboard:buttons.length?[buttons,actions]:[actions]},d.message);
+    {inline_keyboard:[...who,...(buttons.length?[buttons,actions]:[actions])]},d.message);
 }
 export async function deliverReview(db:SupabaseClient,b:PersonalBot,api:BotApi){
   if(!b.chat_id)return;
@@ -61,10 +73,18 @@ export async function reviewUpdate(db:SupabaseClient,b:PersonalBot,api:BotApi,u:
   if(!cb&&(String(reply?.from?.id)!==b.bot_id||!reply?.text?.startsWith('اصلاح پیش‌نویس')))return false;
   if(cb)await api.answer?.(cb.id).catch(()=>undefined);
   const token=cb?.data||reply?.text?.split('\n').at(-1)||'';
-  const match=/^(edit|hold|approve|correct):([a-f0-9-]{36}):([a-f0-9]{12})$/.exec(token);
-  if(!match||!!cb===(match[1]==='correct'))return true;
-  const [,op,id,revision]=match,key={id,revision},call=review(db,b);
+  const match=/^(edit|hold|approve|correct|pick|new):([a-f0-9-]{36}):([a-f0-9]{12})(?::([a-f0-9]{8}))?$/.exec(token);
+  if(!match||!!cb===(match[1]==='correct')||(match[1]==='pick')!==!!match[4])return true;
+  const [,op,id,revision,prefix]=match,key={id,revision},call=review(db,b);
   try{
+    if(op==='pick'||op==='new'){
+      const d0=await call('view',key);
+      const found=op==='pick'?d0.people.filter(p=>p.id.startsWith(prefix)):[];
+      if(op==='pick'&&found.length!==1)throw Error();
+      const d=await call('person',{...key,...(op==='new'?{create:true}:{person_id:found[0].id})});
+      await show(api,chat,d);
+      return true;
+    }
     if(op==='hold'){
       await call('hold',key);
       await api.send(chat,'ثبت موقت شد. این پیام در داشبورد منتظر تأیید است و ثبت مالی نشده است.');

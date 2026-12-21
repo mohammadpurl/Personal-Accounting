@@ -18,7 +18,7 @@ const ctx: ExtractContext = {
   stages: [{ id: 's-frame', name: 'اسکلت', inProgress: true }],
 };
 const blank = (over: Partial<Extraction['cards'][number]>): Extraction['cards'][number] => ({
-  kind: 'payment', amount: null, wage_per_person: null, headcount: null, paid: null, settles: null, direction: null, person_id: null,
+  kind: 'payment', amount: null, wage_per_person: null, headcount: null, paid: null, settles: null, direction: null, person_id: null, counterparty_name: null,
   account_id: null, from_account_id: null, to_account_id: null, stage_id: null, date: null, due_date: null, progress_pct: null,
   stage_status: null, method: null, tracking_no: null, bank: null, sayad_no: null, title: null, category_code: null, body: null,
   description: null, guesses: [], ...over,
@@ -437,5 +437,19 @@ describe('comparing speech-to-text models', () => {
   it('character error rate ignores spaces and punctuation', () => {
     expect(cer('پنج کارگر داشتیم.', 'پنج‌کارگر داشتیم')).toBe(0);
     expect(cer('سلام', 'سلم')).toBeCloseTo(0.25);
+  });
+  it('keeps the name on a transfer slip whose payee is not in the people list, and asks instead of guessing', () => {
+    const out = ExtractionSchema.parse({ highlights: [], chips: ['واریز'], cards: [blank({ kind: 'payment', amount: { value: 5_000_000, unit: 'toman' }, account_id: 'a-bank', counterparty_name: 'محمد کریمی' })] });
+    const r = toDrafts(out, ctx);
+    expect(r.cards[0].fields).toMatchObject({ amount_rial: '50000000', new_person_name: 'محمد کریمی' });
+    expect(r.cards[0].fields.person_id).toBeUndefined();
+    expect(r.cards[0].guess.person_id).toContain('محمد کریمی');
+  });
+
+  it('does not offer a new person when the payee matches the list', () => {
+    const out = ExtractionSchema.parse({ highlights: [], chips: ['واریز'], cards: [blank({ kind: 'payment', amount: { value: 1_000, unit: 'toman' }, person_id: 'p-rezaei', counterparty_name: 'رضایی' })] });
+    const r = toDrafts(out, ctx);
+    expect(r.cards[0].fields.new_person_name).toBeUndefined();
+    expect(r.cards[0].fields.person_id).toBe('p-rezaei');
   });
 });

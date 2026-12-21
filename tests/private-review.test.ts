@@ -63,3 +63,23 @@ it('passes Word files to the model and defers billing failures',async()=>{
   expect(extract).toHaveBeenCalledWith(expect.objectContaining({documents:[expect.objectContaining({filename:'file-0.docx'})]}));
   expect(post).toHaveBeenCalledWith('fail',expect.objectContaining({error:'provider_quota',permanent:false}));
 });
+it('asks who the payee is with buttons: similar people and «new person», each one RPC and never approving by itself',async()=>{
+  const unknown={...i,cards:[{...i.cards[0],fields:{amount_rial:'900000',account_id:'a',occurred_on:'2026-12-18',description:'رسید',new_person_name:'علی کریمی'},guess_reason:{person_id:'نیست'}}]};
+  const dd={...d,items:[unknown],people:[{id:'a1234567-0000',name:'علی رضایی'},{id:'b1234567-0000',name:'حسن'}]};
+  const rpc=vi.fn(async()=>({data:dd,error:null}));
+  const db={rpc} as unknown as SupabaseClient;
+  const send=vi.fn<BotApi['send']>().mockResolvedValue(undefined);
+  const api={send,answer:vi.fn(async()=>{}),getUpdates:vi.fn(),download:vi.fn()};
+  await deliverReview(db,bot,api);
+  const rows=(send.mock.calls.at(-1)?.[2] as {inline_keyboard:{text:string;callback_data?:string}[][]}).inline_keyboard;
+  expect(rows[0]).toEqual([{text:'علی رضایی',callback_data:'pick:'+unknown.id+':'+unknown.revision+':a1234567'}]);
+  expect(rows[1][0].text).toBe('شخص جدید: علی کریمی');
+  expect(rows.flat().every(b=>!b.callback_data||b.callback_data.length<=64)).toBe(true);
+  expect(rows.flat().some(b=>b.callback_data?.startsWith('approve'))).toBe(false);
+  const message:TgMessage={message_id:3,chat:{id:42,type:'private'},from:{id:7}};
+  rpc.mockClear();
+  await reviewUpdate(db,bot,api,{update_id:5,callback_query:{message,from:{id:42},id:'q',data:'new:'+unknown.id+':'+unknown.revision}});
+  expect(rpc).toHaveBeenCalledWith('private_review',expect.objectContaining({p_request:expect.objectContaining({action:'person',create:true})}));
+  await reviewUpdate(db,bot,api,{update_id:6,callback_query:{message,from:{id:42},id:'q',data:'pick:'+unknown.id+':'+unknown.revision+':a1234567'}});
+  expect(rpc).toHaveBeenCalledWith('private_review',expect.objectContaining({p_request:expect.objectContaining({action:'person',person_id:'a1234567-0000'})}));
+});

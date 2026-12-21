@@ -265,6 +265,23 @@ describe('confirming a voice note', () => {
     expect(await balance(bank)).toBe(before - 5n * M);
   });
 
+  it('a transfer slip to an unknown payee creates that person once on confirm; a picked person wins over the name', async () => {
+    const { inbox, drafts } = await inboxWithDrafts([
+      { kind: 'payment', fields: { amount_rial: (2n * M).toString(), account_id: bank, new_person_name: 'محمد کریمی' } },
+      { kind: 'payment', fields: { amount_rial: (1n * M).toString(), account_id: bank, new_person_name: 'محمد کریمی' } },
+      { kind: 'payment', fields: { amount_rial: (1n * M).toString(), account_id: bank, new_person_name: 'نام دیگر' } },
+    ]);
+    await asUser(db, OWNER, async () => {
+      await db.query(`select confirm_inbox($1, $2, $3)`, [inbox, drafts, JSON.stringify({ [drafts[2]]: { person_id: omid } })]);
+    });
+    const made = await rows<{ id: string; kind: string }>(db, `select id, kind::text from people where full_name = 'محمد کریمی'`);
+    expect(made).toHaveLength(1);
+    expect(made[0].kind).toBe('other');
+    expect(await rows(db, `select 1 from people where full_name = 'نام دیگر'`)).toHaveLength(0);
+    const tx = await rows<{ person_id: string }>(db, `select person_id from transactions where draft_id = any($1) order by amount_rial`, [drafts]);
+    expect(tx.map((t) => t.person_id).sort()).toEqual([made[0].id, made[0].id, omid].sort());
+  });
+
   it('personal money spent on the project is recorded as the project owing the personal ledger', async () => {
     const { inbox, drafts } = await inboxWithDrafts([
       { kind: 'payment', fields: { amount_rial: (124n * M / 100n).toString(), account_id: personalBank, description: 'قبض برق کارگاه' } },
