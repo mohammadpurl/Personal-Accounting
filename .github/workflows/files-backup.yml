@@ -1,0 +1,112 @@
+# Daily encrypted backup of the Supabase Storage files (receipt photos, voice
+# notes, documents) to the second server, over SFTP.
+# Setup and restore guide: docs/backup.md
+#
+# Files stream from Supabase to the server through this job; nothing is kept
+# on the runner and nothing is uploaded as a GitHub artifact (this repository
+# is public). Email: a failure notice (with the likely cause) on any night that
+# fails, and a short report every Saturday morning (Tehran) and on manual runs,
+# so a backup that silently stopped running is noticed within a week.
+name: Daily files backup
+
+on:
+  schedule:
+    # 23:47 UTC = 03:17 Tehran, half an hour after the database backup.
+    - cron: "47 23 * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: files-backup
+  cancel-in-progress: false
+
+env:
+  RCLONE_VERSION: v1.75.2
+  RCLONE_SHA256: 349ac8fba6ff65d6247043f1750cdcb518ec5d500ef91463a10d37c0ccdf3702
+
+jobs:
+  backup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/backup
+
+      - name: Install rclone (pinned, checksum verified)
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          zip="rclone-${RCLONE_VERSION}-linux-amd64.zip"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o "$zip" "https://github.com/rclone/rclone/releases/download/${RCLONE_VERSION}/${zip}"
+          echo "${RCLONE_SHA256}  ${zip}" | sha256sum -c -
+          unzip -q "$zip"
+          mkdir -p "$RUNNER_TEMP/bin"
+          install -m 0755 "rclone-${RCLONE_VERSION}-linux-amd64/rclone" "$RUNNER_TEMP/bin/rclone"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      # A step timeout marks the step "failed" (not "cancelled"), so the
+      # failure email below still goes out if the copy hangs. The script stops
+      # starting new uploads after 240 min in total (FILES_BACKUP_MAX_MINUTES).
+      - name: Copy new files, encrypted, to the backup server
+        id: copy
+        timeout-minutes: 300
+        env:
+          SUPABASE_S3_ENDPOINT: ${{ secrets.SUPABASE_S3_ENDPOINT }}
+          SUPABASE_S3_REGION: ${{ secrets.SUPABASE_S3_REGION }}
+          SUPABASE_S3_ACCESS_KEY_ID: ${{ secrets.SUPABASE_S3_ACCESS_KEY_ID }}
+          SUPABASE_S3_SECRET_ACCESS_KEY: ${{ secrets.SUPABASE_S3_SECRET_ACCESS_KEY }}
+          FILES_BACKUP_SSH_HOST: ${{ secrets.FILES_BACKUP_SSH_HOST }}
+          # Not secret: repository Variables (a secret's value is masked
+          # everywhere in the log, so "files" or "22" would garble it).
+          FILES_BACKUP_SSH_PORT: ${{ vars.FILES_BACKUP_SSH_PORT }}
+          FILES_BACKUP_SSH_USER: ${{ vars.FILES_BACKUP_SSH_USER || 'filesbackup' }}
+          FILES_BACKUP_SSH_KEY: ${{ secrets.FILES_BACKUP_SSH_KEY }}
+          FILES_BACKUP_SSH_KNOWN_HOSTS: ${{ secrets.FILES_BACKUP_SSH_KNOWN_HOSTS }}
+          FILES_BACKUP_PASSWORD: ${{ secrets.FILES_BACKUP_PASSWORD }}
+          FILES_BACKUP_PATH: ${{ vars.FILES_BACKUP_PATH }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          # Weekly report: Saturday in Tehran (the night run starts 03:17
+          # Saturday), or any manual run (useful right after setup).
+          if [[ "$(TZ=Asia/Tehran date +%u)" == 6 || "$EVENT" == workflow_dispatch ]]; then
+            export FILES_BACKUP_REPORT=1
+          fi
+          bash scripts/backup/files-backup.sh
+
+      - name: Email the weekly report
+        if: success() && steps.copy.outputs.report == '1'
+        timeout-minutes: 5
+        env:
+          FILES_COUNT: ${{ steps.copy.outputs.count }}
+          FILES_BYTES: ${{ steps.copy.outputs.bytes }}
+          FILES_ADDED_7D: ${{ steps.copy.outputs.added7d }}
+          FILES_FREE_BYTES: ${{ steps.copy.outputs.free }}
+          FILES_TOTAL_BYTES: ${{ steps.copy.outputs.total }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USERNAME: ${{ secrets.SMTP_USERNAME }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          BACKUP_EMAIL_TO: ${{ secrets.BACKUP_EMAIL_TO }}
+          BACKUP_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 scripts/backup/send-backup-email.py files-report
+
+      # Not after a failed weekly report: the backup itself worked.
+      - name: Email a failure notice
+        if: (failure() || cancelled()) && steps.copy.outcome != 'success'
+        timeout-minutes: 5
+        env:
+          BACKUP_KIND: files
+          FILES_FAILURE_REASON: ${{ steps.copy.outputs.reason }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USERNAME: ${{ secrets.SMTP_USERNAME }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          BACKUP_EMAIL_TO: ${{ secrets.BACKUP_EMAIL_TO }}
+          BACKUP_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          BACKUP_GUIDE_URL: ${{ github.server_url }}/${{ github.repository }}/blob/${{ github.ref_name }}/docs/backup.md
+        run: python3 scripts/backup/send-backup-email.py failure

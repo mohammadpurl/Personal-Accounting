@@ -89,6 +89,19 @@ export async function POST(req: Request, ctx: { params: Promise<{ action: string
     }
     const body = raw.byteLength ? JSON.parse(new TextDecoder().decode(raw)) : {};
     switch (action) {
+      case 'original': {
+        const path=await serverDb.rpc<string>('bot_dossier',{p_channel:channel,p_external_user:String(body.externalUser),p_request:{action:'file',id:body.id}});
+        if(!path)return bad(404,'missing file');
+        const file=await serverDb.getFile(path);
+        const ext=path.match(/\.([a-z0-9]{1,6})$/i)?.[1]||'bin';
+        return new Response(Buffer.from(file.bytes),{headers:{'content-type':'application/octet-stream','cache-control':'no-store','x-file-name':'archive.'+ext}});
+      }
+      case 'dossier': {
+        if (!['queue','history','people','confirm','reject','report','search'].includes(body.request?.action)) return bad(400,'bad command');
+        return NextResponse.json(await serverDb.rpc('bot_dossier', {
+          p_channel:channel, p_external_user:String(body.externalUser), p_request:body.request,
+        }));
+      }
       case 'linked': return NextResponse.json({ linked: await isLinked(serverDb, channel, String(body.externalUser)) });
       case 'link': return NextResponse.json({ userId: await link(serverDb, channel, body) });
       case 'notify-claim': return NextResponse.json({ job: await claimNotify(serverDb, channel) });

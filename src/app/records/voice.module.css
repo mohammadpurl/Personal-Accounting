@@ -1,0 +1,26 @@
+.recorder{display:flex;flex-wrap:wrap;align-items:center;gap:12px;min-width:0}
+.recorder:not([data-phase=idle]),.message{background:var(--glass-soft);border:1px solid var(--glass-border);padding:14px;border-radius:16px}
+.signal{flex:1 1 250px;min-width:0}
+.status,.status span{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-weight:750}
+.status{justify-content:space-between;font-variant-numeric:tabular-nums}
+.status span{color:var(--neg)}
+.status i{width:10px;height:10px;border-radius:50%;background:currentColor}
+.wave{display:block;width:100%;height:48px;color:var(--accent-text);margin-top:6px}
+.recorder button.start{color:var(--accent-text);background:var(--accent-soft)}
+.recorder[data-phase] button.stop{background:#bc203e;color:white;border-color:transparent;min-height:50px;font-weight:800;padding-inline:20px}
+.recorder[data-phase] button.stop:hover{background:#a01933}
+.stop i{width:14px;height:14px;background:white;border-radius:3px;flex:none}
+.preview,.message{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;gap:8px}
+.preview,.error{flex-basis:100%}
+.error{color:var(--neg)}
+.player{width:100%;min-width:0}
+.message button.toggle{background:transparent;color:var(--accent-text);border-color:transparent;padding:4px}
+@media(max-width:540px){
+  .signal{flex-basis:100%}
+  .recorder button.stop{flex:2 1 auto}
+  .recorder button.cancel{flex:1 1 auto}
+}
+@media(max-width:260px){
+  .recorder:not([data-phase=idle]),.message{padding:4px}
+  .recorder[data-phase] button,.recorder[data-phase] button.stop,.message button{padding:4px;flex-wrap:wrap}
+}

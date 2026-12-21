@@ -132,23 +132,11 @@ export function AssistantThread({ limit, onNavigate }: { limit: number; onNaviga
   return <ol className="thread" aria-live="polite">{items.map((i) => <Turn key={i.id} item={i} onNavigate={onNavigate} />)}</ol>;
 }
 
-/** The assistant on the dashboard: the box to talk in, and the latest few things it understood. */
-export function AssistantPanel() {
-  return (
-    <>
-      <Composer />
-      <div className="sec-title"><Icon name="msg" size="sm" />آخرین گفت‌وگوها</div>
-      <AssistantThread limit={2} />
-      <Link className="btn sm ghost more-link" href="/archive">همهٔ ویس‌ها و عکس‌ها</Link>
-    </>
-  );
-}
-
 /** The assistant from any page: the top-bar button and the floating button open it. */
 export function AssistantSheet({ open, initialText, round, onClose }: { open: boolean; initialText: string; round: number; onClose: () => void }) {
   return (
     <Sheet open={open} onClose={onClose}>
-      <SheetHead icon="mic" kind="voice" title="دستیار" sub="بگویید چه شد؛ هر مورد به صفحهٔ خودش می‌رود و تا تأیید نکنید ثبت نمی‌شود" onClose={onClose} />
+      <SheetHead icon="mic" kind="voice" title="دستیار" sub="در نسخهٔ نمونه فقط متن پردازش می‌شود. تغییرات با بازخوانی صفحه پاک می‌شوند." onClose={onClose} />
       <div className="sheet-body">
         <Composer key={round} initialText={initialText} autoFocus onNavigate={onClose} />
         <div className="sec-title"><Icon name="msg" size="sm" />آخرین گفت‌وگوها</div>

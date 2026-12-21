@@ -131,6 +131,19 @@ describe('the relay worker', () => {
     media: [{ id: 'm1', kind: 'voice', mime: 'audio/ogg', storage_path: 'l/inbox/x.ogg', transcript: 'امروز پنج کارگر' }],
     people: ctx.people, accounts: ctx.accounts, stages: ctx.stages, ...over,
   });
+  it('passes every readable image and keeps a reviewable note for an unclassified receipt',async()=>{
+    const post=vi.fn(async()=>({}));
+    const state=await processJob(job('extract',{media:['1','2'].map(id=>({id,kind:'image',mime:'image/jpeg',storage_path:id+'.jpg',transcript:null}))}),{
+      file:async()=>({mime:'image/jpeg',bytes:new Uint8Array([1])}),post,heartbeat:vi.fn(),stt:{name:'unused',transcribe:vi.fn()},
+      extract:async input=>{
+        expect(input.imageDataUrl).toContain('image/jpeg');
+        expect(input.additionalImages).toHaveLength(1);
+        return {out:{cards:[],chips:[],highlights:[]},model:'fake',promptVersion:'v'};
+      },
+    });
+    expect(state).toBe('done');
+    expect(post).toHaveBeenCalledWith('extraction',expect.objectContaining({cards:[expect.objectContaining({kind:'daily_note'})]}));
+  });
   it('a voice is transcribed and handed back; reading turns transcripts into cards', async () => {
     const post = vi.fn(async () => ({}));
     const deps = {
@@ -146,13 +159,56 @@ describe('the relay worker', () => {
     expect(await processJob(job('extract'), deps)).toBe('done');
     expect(post).toHaveBeenLastCalledWith('extraction', expect.objectContaining({ job: 7, lease: 'L', chips: ['کارکرد'], model: 'gpt' }));
   });
+  it('suggests only a unique spoken alias and sole project account on the server',async()=>{
+    const input=job('extract',{people:[{id:'p',name:'حسین رضایی',aliases:['رضایی']}],accounts:[ctx.accounts[0]]});
+    input.media[0].transcript='صد هزار تومان به رضايي دادم.';
+    const post=vi.fn(async()=>({}));
+    const deps={post,heartbeat:async()=>({}),file:async()=>{throw Error()},
+      stt:{name:'unused',transcribe:async()=>{throw Error()}},
+      extract:async()=>({out:{chips:[],highlights:[],cards:[blank({kind:'payment',amount:{value:100000,unit:'toman'}})]},model:'fake',promptVersion:'test'})};
+    expect(await processJob(input,deps)).toBe('done');
+    expect(post).toHaveBeenCalledWith('extraction',expect.objectContaining({cards:[
+      expect.objectContaining({fields:expect.objectContaining({person_id:'p',account_id:'a-bank'})}),
+    ]}));
+    input.people.push({id:'p2',name:'رضایی'});
+    input.accounts=ctx.accounts;
+    await processJob(input,deps);
+    expect(post).toHaveBeenLastCalledWith('extraction',expect.objectContaining({cards:[
+      expect.objectContaining({fields:{amount_rial:'1000000',occurred_on:ctx.today}}),
+    ]}));
+  });
+  it('passes one voice transcript through to separate payment and work drafts for review',async()=>{
+    const post=vi.fn(async()=>({}));
+    const input=job('extract');
+    const text='از بانک ملت صد هزار تومان به صالحی دادم. امروز هم پنج کارگر داشتیم.';
+    input.media[0].transcript=text;
+    expect(await processJob(input,{
+      post,heartbeat:async()=>({}),file:async()=>{throw Error('already transcribed')},
+      stt:{name:'unused',transcribe:async()=>{throw Error('already transcribed')}},
+      extract:async request=>{
+        expect(request.text).toContain(text);
+        return {out:ExtractionSchema.parse({chips:[],highlights:[],cards:[
+          blank({kind:'payment',person_id:'p-salehi',account_id:'a-bank',amount:{value:100000,unit:'toman'}}),
+          blank({kind:'work_log',headcount:5,paid:false}),
+        ]}),model:'fake',promptVersion:'test'};
+      },
+    })).toBe('done');
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post).toHaveBeenCalledWith('extraction',expect.objectContaining({cards:[
+      expect.objectContaining({kind:'payment',fields:expect.objectContaining({person_id:'p-salehi',account_id:'a-bank',amount_rial:'1000000'})}),
+      expect.objectContaining({kind:'work_log',fields:expect.objectContaining({headcount:5,paid:false})}),
+    ]}));
+  });
   it('two documents in one message are filed one each; a settings error from the AI service is retried, not given up', async () => {
     const post = vi.fn(async () => ({}));
     const twoDocs = ExtractionSchema.parse({ highlights: [], chips: ['قرارداد', 'نقشه'], cards: [blank({ kind: 'document', title: 'قرارداد' }), blank({ kind: 'document', title: 'نقشه' })] });
     await processJob(job('extract', { media: [
       { id: 'pdf1', kind: 'document', mime: 'application/pdf', storage_path: 'l/inbox/a.pdf', transcript: null, caption: 'قرارداد و نقشه' },
       { id: 'pdf2', kind: 'document', mime: 'application/pdf', storage_path: 'l/inbox/b.pdf', transcript: null },
-    ] }), { file: vi.fn(), heartbeat: vi.fn(), stt: { name: 'x', transcribe: vi.fn() }, extract: async () => ({ out: twoDocs, model: 'gpt', promptVersion: 'v' }), post });
+    ] }), { file: async()=>({bytes:new Uint8Array([1]),mime:'application/pdf'}), heartbeat: vi.fn(), stt: { name: 'x', transcribe: vi.fn() }, extract: async input => {
+      expect(input.pdfs).toHaveLength(2);
+      return { out: twoDocs, model: 'gpt', promptVersion: 'v' };
+    }, post });
     const sent = (post.mock.calls.at(-1) as unknown as [string, { cards: { fields: { media_ids?: string[] } }[] }])[1];
     expect(sent.cards.map((c) => c.fields.media_ids)).toEqual([['pdf1'], ['pdf2']]);
     const settings = vi.fn(async () => { throw Object.assign(new Error('Invalid value for model'), { status: 400 }); });

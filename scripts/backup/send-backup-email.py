@@ -1,10 +1,13 @@
 """Email the daily database backup (or a failure notice) over SMTP.
+Also sends the failure notice (BACKUP_KIND=files) and the weekly report
+(files-report) of the daily files backup.
 
 Standard library only, so the backup job installs nothing extra.
 
 Usage:
   python3 send-backup-email.py success <archive-path>
   python3 send-backup-email.py failure
+  python3 send-backup-email.py files-report
 
 Exit codes: 0 sent; 1 bad setup or SMTP error; 3 the backup was too big to
 attach, so a "not delivered" email was sent instead (the job must still show
@@ -18,6 +21,11 @@ Environment:
   BACKUP_RUN_URL       optional link to the job run (set by the workflow)
   BACKUP_GUIDE_URL     optional link to docs/backup.md (set by the workflow)
   FAILED_STEP          failure mode only: "dump" (default) or "email"
+  BACKUP_KIND          failure mode only: "files" for the Storage files backup
+                       (files-backup.yml); default is the database backup
+  FILES_FAILURE_REASON files failure only: reason from files-backup.sh
+  FILES_COUNT, FILES_BYTES, FILES_ADDED_7D, FILES_FREE_BYTES, FILES_TOTAL_BYTES
+                       files-report only: numbers from files-backup.sh
   BACKUP_MAX_EMAIL_MB  optional, default 23: largest whole message as sent
                        (base64 + CRLF), with headroom under Gmail's 25 MB
   BACKUP_WARN_MB       optional, default 12: archive size that triggers a warning
@@ -45,7 +53,7 @@ JALALI_MONTHS = (
     "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند",
 )
 
-GREEN, RED, INK = "#15803d", "#b91c1c", "#1f2933"
+GREEN, RED, AMBER, INK = "#15803d", "#b91c1c", "#b45309", "#1f2933"
 
 
 def env(name: str, default: str | None = None) -> str:
@@ -157,6 +165,91 @@ def render(status: str, colour: str, groups: list[list[Line]],
     return plain, doc
 
 
+# ---------- files backup (files-backup.yml) ----------
+
+FILES_REASONS = {
+    "time-limit": ("فرصت چهار ساعتهٔ این اجرا تمام شد و همهٔ فایل‌ها فرستاده نشدند. "
+                   "شب بعد خودش از همان‌جا ادامه می‌دهد. در چند شب اول راه‌اندازی این طبیعی است."),
+    "disk-full": "فضای سرور پشتیبان پر شده است. باید دیسک آن بزرگ‌تر شود.",
+    "changed": ("یکی از فایل‌ها در Supabase تغییر کرده است و پشتیبان نسخهٔ قبلی‌اش را نگه داشته. "
+                "فایل‌های تازهٔ دیگر پشتیبان گرفته شدند."),
+    "password": "رمز پشتیبان فایل‌ها با پشتیبانِ روی سرور جور نیست.",
+    "connection": "اتصال به سرور پشتیبان یا به Supabase برقرار نشد (مثلاً قطعی اینترنت یا خاموش بودن سرور).",
+    "missing": "بعد از فرستادن، بعضی فایل‌ها در پشتیبان پیدا نشدند.",
+    "config": "تنظیمات پشتیبان‌گیری ناقص یا نادرست است.",
+}
+
+
+def int_env(name: str) -> int | None:
+    raw = (os.environ.get(name) or "").strip()
+    return int(raw) if raw.isdigit() else None
+
+
+def big_size(n: int) -> str:
+    if n >= 1024 ** 3:
+        return fa(f"{n / 1024 ** 3:.1f}".removesuffix(".0") + " گیگابایت")
+    return human_size(n) if n > 0 else fa("0 مگابایت")
+
+
+def files_failure(when: str) -> list[list[Line]]:
+    first: list[Line] = [
+        (f"زمان: {when}", None),
+        ("پشتیبان‌گیری فایل‌ها (عکس رسیدها، ویس‌ها و اسناد) امروز کامل نشد.", None),
+    ]
+    code = os.environ.get("FILES_FAILURE_REASON") or ""
+    reason = FILES_REASONS.get(code)
+    if reason:
+        first.append((f"علت: {reason}", None))
+    # time-limit and changed: part of the new files did get backed up.
+    which = "بخشی از فایل‌های تازه" if code in ("time-limit", "changed") else "فایل‌های تازه"
+    return [
+        first,
+        [
+            (f"{which} تا اجرای موفق بعدی پشتیبان ندارند. این خطا چیزی از پشتیبان شب‌های قبل پاک نمی‌کند "
+             "و پشتیبان دیتابیس جداست.", None),
+        ],
+        [("همین ایمیل را برای برنامه‌نویس بفرستید. کار دیگری لازم نیست.", None)],
+    ]
+
+
+def files_report(when: str, day_fa: str, jd: int) -> tuple[str, str, str, list[list[Line]]]:
+    count = int_env("FILES_COUNT")
+    size = int_env("FILES_BYTES")
+    added = int_env("FILES_ADDED_7D")
+    free = int_env("FILES_FREE_BYTES")
+    total = int_env("FILES_TOTAL_BYTES")
+    facts: list[Line] = [(f"زمان: {when}", None)]
+    if count is not None:
+        facts.append((fa(f"تعداد فایل‌ها در پشتیبان: {count:,}").replace(",", "٬"), None))
+    if size is not None:
+        facts.append((f"حجم کل: {big_size(size)}", None))
+    if added is not None:
+        facts.append((fa(f"فایل‌های تازهٔ این هفته: {added:,}").replace(",", "٬"), None))
+    groups: list[list[Line]] = [facts]
+    status = "✓ گزارش هفتگی پشتیبان فایل‌ها: همه‌چیز درست است"
+    colour = GREEN
+    if free is not None and total:
+        used_pct = round(100 * (total - free) / total)
+        facts.append((f"فضای خالی سرور پشتیبان: {big_size(free)} از {big_size(total)} "
+                      f"({fa(str(used_pct))}٪ پر)", None))
+        if used_pct >= 80:
+            status = "⚠ گزارش هفتگی پشتیبان فایل‌ها: فضای سرور رو به پر شدن است"
+            colour = AMBER
+            groups.append([(f"⚠ فضای سرور پشتیبان {fa(str(used_pct))}٪ پر است. "
+                            "به برنامه‌نویس خبر دهید تا دیسک آن بزرگ‌تر شود.", None)])
+    else:
+        facts.append(("فضای خالی سرور پشتیبان: نامعلوم (به برنامه‌نویس خبر دهید)", None))
+    groups.append([
+        ("این گزارش هر شنبه صبح می‌آید. اگر شنبه‌ای نیامد، به برنامه‌نویس خبر دهید.", None),
+        ("روزهای دیگر فقط وقتی مشکلی پیش بیاید ایمیل می‌آید.", None),
+    ])
+    if jd <= 7:
+        groups.append([("یادآوری ماهانه: از برنامه‌نویس بخواهید بازگردانی آزمایشی فایل‌ها را هم انجام دهد.", None)])
+    subject = (f"⚠️ گزارش هفتگی پشتیبان فایل‌ها: فضای سرور رو به پر شدن — {day_fa}" if colour == AMBER
+               else f"✓ گزارش هفتگی پشتیبان فایل‌ها — {day_fa}")
+    return subject, status, colour, groups
+
+
 def build(mode: str, archive: Path | None, attach: bool = True) -> tuple[EmailMessage, bool]:
     """Build the email. Returns (message, attached)."""
     now = datetime.now(TEHRAN)
@@ -216,6 +309,20 @@ def build(mode: str, archive: Path | None, attach: bool = True) -> tuple[EmailMe
                 ],
                 [("این ایمیل را برای برنامه‌نویس بفرستید تا روش نگهداری را عوض کند.", None)],
             ]
+    elif mode == "files-report":
+        subject, status, colour, groups = files_report(when, day_fa, jd)
+        link = ("مشاهدهٔ این اجرا در GitHub", run_url) if run_url else None
+    elif mode == "failure" and os.environ.get("BACKUP_KIND") == "files":
+        if os.environ.get("FILES_FAILURE_REASON") == "time-limit":
+            # Expected during the first nights: amber "partly done", not red.
+            subject = f"⚠️ پشتیبان فایل‌ها نیمه‌کاره ماند — {day_fa}"
+            status, colour = "◐ پشتیبان فایل‌های امروز نیمه‌کاره ماند", AMBER
+        else:
+            subject = f"⚠️ پشتیبان فایل‌ها گرفته نشد — {day_fa}"
+            status, colour = "✗ پشتیبان فایل‌های امروز گرفته نشد", RED
+        groups = files_failure(when)
+        # The owner only forwards this email; the run link is for the developer.
+        button = False
     else:
         failed_step = os.environ.get("FAILED_STEP") or "dump"
         button = True
@@ -269,8 +376,8 @@ def send(msg: EmailMessage) -> None:
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) < 2 or argv[1] not in ("success", "failure"):
-        sys.exit("usage: send-backup-email.py success <archive> | failure")
+    if len(argv) < 2 or argv[1] not in ("success", "failure", "files-report"):
+        sys.exit("usage: send-backup-email.py success <archive> | failure | files-report")
     archive = None
     if argv[1] == "success":
         if len(argv) < 3 or not Path(argv[2]).is_file():

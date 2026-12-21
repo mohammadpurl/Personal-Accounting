@@ -33,6 +33,11 @@ export function coreClient(baseUrl: string, secret: string, fetchImpl: typeof fe
     (await (await send('POST', `/api/internal/${action}`, new TextEncoder().encode(JSON.stringify(body)), 'application/json')).json()) as T;
   return {
     post,
+    async original(externalUser,id) {
+      const response=await send('POST','/api/internal/original',new TextEncoder().encode(JSON.stringify({externalUser,id})),'application/json');
+      return {bytes:new Uint8Array(await response.arrayBuffer()),name:response.headers.get('x-file-name')||'archive.bin'};
+    },
+    dossier: (externalUser, request) => post('dossier', { externalUser, request }),
     async file(job, lease, media) {
       const q = new URLSearchParams({ job: String(job), lease, media });
       const r = await send('GET', `/api/internal/file?${q}`, new Uint8Array());

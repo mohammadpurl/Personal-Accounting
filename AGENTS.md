@@ -7,3 +7,13 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+## Product reviews
+
+For user-facing changes use five independent review perspectives. Ask reviewers for concrete findings, address them, and recheck the affected flow.
+
+- UI/UX designer checks the Persian typography, hierarchy, component states and RTL layout.
+- Senior UI/UX designer walks through the complete user journey, including onboarding, recovery and mobile accessibility.
+- Senior developer checks architecture, authorization boundaries, data integrity, migrations and secret handling.
+- Senior product manager verifies the workflow against the user's goals and distinguishes a configured feature from a working integration.
+- Senior QA checks success, error and retry paths, including real browser views on phones and desktops. Clearly separate simulated and live checks.

@@ -4,7 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import { sha256 } from './signing';
 import { iranMobile } from './smsir';
-import { STT_AUDIO } from '../lib/media-types';
+import { STT_AUDIO, TEXT_DOCUMENTS } from '../lib/media-types';
 import type { ServerDb } from './db';
 
 export type Caller = 'relay' | 'bale-bot';
@@ -16,6 +16,7 @@ export const channelOf = (caller: Caller): Channel => (caller === 'bale-bot' ? '
 // Only these types are stored as what they claim to be; anything else (html, svg, scripts …) is kept as an opaque
 // download, so an archived file can never run as a page.
 const EXT: Record<string, string> = {
+  ...TEXT_DOCUMENTS,
   ...STT_AUDIO, // audio: only the formats speech-to-text reads (others, e.g. AMR or AAC, are kept as plain files)
   'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'image/heic': 'heic', 'application/pdf': 'pdf',
   'image/vnd.dwg': 'dwg', 'application/acad': 'dwg', 'application/x-dwg': 'dwg', 'image/vnd.dxf': 'dxf',
@@ -31,7 +32,12 @@ export interface Incoming { externalUser: string; chat: string; message: string;
 
 /** The stored type and kind of a file: never trust what the sender says beyond the whitelist. */
 export function safeType(f: { mime: string; kind: MediaKind; filename?: string }): { mime: string; ext: string; kind: MediaKind } {
-  const known = EXT[f.mime];
+  const fallback=f.filename?.split('.').pop()?.toLowerCase();
+  if(f.mime==='application/octet-stream'||!f.mime){
+    const mime=Object.keys(EXT).find(k=>EXT[k]===fallback&&(k==='application/pdf'||Object.hasOwn(TEXT_DOCUMENTS,k)));
+    if(mime)return {mime,ext:EXT[mime],kind:'document'};
+  }
+  const known = Object.hasOwn(EXT,f.mime)?EXT[f.mime]:undefined;
   const mime = known ? f.mime : 'application/octet-stream';
   const fromName = f.filename?.match(/\.(dwg|dxf|pdf)$/i)?.[1]?.toLowerCase(); // drawings often arrive as octet-stream
   const ext = known ?? fromName ?? 'bin';
@@ -41,7 +47,7 @@ export function safeType(f: { mime: string; kind: MediaKind; filename?: string }
 }
 
 /** Archive the files under the sender's project, then queue the message. Returns the inbox item. */
-export async function ingest(db: ServerDb, channel: Channel, m: Incoming): Promise<string> {
+export async function ingest(db: ServerDb, channel: Channel|'whatsapp', m: Incoming): Promise<string> {
   if (!m.files.length && !m.text?.trim()) throw new Error('an empty message');
   if (m.files.length > MAX_FILES) throw new Error('at most 10 files in one message');
   const seen = await db.rpc<string | null>('inbox_by_source', { p_channel: channel, p_chat: m.chat, p_message: m.message });
@@ -99,12 +105,18 @@ export const saveExtraction = (db: ServerDb, job: number, lease: string, r: { ca
   db.rpc('save_extraction', { p_job: job, p_lease: lease, p_cards: r.cards, p_chips: r.chips, p_highlights: r.highlights, p_ocr: r.ocr ?? null, p_model: r.model, p_prompt_version: r.promptVersion });
 
 export const failJob = (db: ServerDb, job: number, lease: string, error: string, permanent = false) =>
-  db.rpc('fail_job', { p_job: job, p_lease: lease, p_error: error.slice(0, 500), p_permanent: permanent });
+  error==='provider_quota'?db.rpc('defer_ai_job',{p_job:job,p_lease:lease}):
+    db.rpc('fail_job', { p_job: job, p_lease: lease, p_error: error.slice(0, 500), p_permanent: permanent });
 
 export interface Reply { id: number; lease: string; chat_id: string; text: string; reply_to?: string }
 
 /** Replies waiting for this channel's bot (each answering the message it is about). */
+const dueChecked = new Map<Channel,number>();
 export async function claimNotify(db: ServerDb, channel: Channel): Promise<Reply | null> {
+  if(Date.now()-(dueChecked.get(channel)??0)>15*60_000){
+    dueChecked.set(channel,Date.now());
+    await db.rpc('queue_due',{p_channel:channel}).catch(()=>console.error('reminder check failed'));
+  }
   const job = await db.rpc<{ id: number | null; lease: string; payload: { chat_id: string; text: string; reply_to?: string } } | null>('claim_job', { p_kinds: [`notify_${channel}`] });
   return job?.id ? { id: job.id, lease: job.lease, ...job.payload } : null;
 }

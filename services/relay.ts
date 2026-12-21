@@ -10,7 +10,7 @@
 import OpenAI from 'openai';
 import { coreClient } from '../src/lib/bots/core-client';
 import { botApi } from '../src/lib/bots/tgapi';
-import { handleUpdate, type Pending } from '../src/lib/bots/conversation';
+import { handleUpdate, sharedIntake, type Pending } from '../src/lib/bots/conversation';
 import { extractWithOpenAI, openAiStt } from '../src/lib/ai/providers';
 import { processJob, type Job } from '../src/lib/ai/worker';
 import { runBot, sleep, stopping } from './run-bot';
@@ -48,6 +48,7 @@ for (let w = 0; w < WORKERS; w++) {
 if (process.env.TELEGRAM_BOT_TOKEN) {
   const api = botApi('https://api.telegram.org', process.env.TELEGRAM_BOT_TOKEN);
   const pending: Pending = new Map();
-  runBot('telegram', api, core, (u) => handleUpdate(u, api, core, pending));
+  runBot('telegram', api, core, (u) => u.channel_post || (u.message && u.message.chat.type!=='private')
+    ? sharedIntake(u,api,core,process.env.TELEGRAM_INTAKE_CHATS||'') : handleUpdate(u, api, core, pending));
 }
 log(`running with ${WORKERS} workers`);

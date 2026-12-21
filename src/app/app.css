@@ -93,8 +93,8 @@
 
 /* ===================== pages, assistant, guide (multi-page version) ===================== */
 .page { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
-.skip-link { position: absolute; inset-inline-start: 16px; top: -60px; z-index: 100; padding: 10px 14px; border-radius: 10px; background: var(--accent); color: var(--accent-ink); font-weight: 700; }
-.skip-link:focus { top: 12px; }
+.skip-link { position: absolute; inset-inline-start: 16px; top: 0; transform: translateY(-100%); z-index: 100; padding: 10px 14px; border-radius: 10px; background: var(--accent); color: var(--accent-ink); font-weight: 700; }
+.skip-link:focus { top: 12px; transform: none; }
 .page-title h1:focus, .panel-head h2:focus, .panel-head h3:focus { outline: none; }
 .panel-head h3 { margin: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 15px; }
 .link { color: var(--accent-text); text-decoration: none; font-weight: 600; display: inline-flex; align-items: center; min-height: 32px; }

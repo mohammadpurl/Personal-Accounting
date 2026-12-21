@@ -3,7 +3,9 @@
 // While the job runs it sends a heartbeat, so a long voice is not handed to a second worker. Any failure is reported:
 // retried later, or — when retrying cannot help — the item is shown as failed at once. (A worker that dies mid-job
 // reports nothing; the queue hands the job out again and gives up once its attempts are used.)
-import type { SpeechToText } from './providers';
+import type { SpeechToText,ExtractInput } from './providers';
+import { normFa } from '../text';
+import { TEXT_DOCUMENTS } from '../media-types';
 import { sttKeywords } from './providers';
 import { toDrafts, type ExtractContext, type Extraction } from './extract';
 import { READABLE_IMAGE } from '../media-types'; // what the AI can look at; HEIC and the rest stay as files
@@ -19,7 +21,7 @@ export interface WorkerDeps {
   file(job: number, lease: string, media: string): Promise<{ bytes: Uint8Array; mime: string }>;
   heartbeat(job: number, lease: string): Promise<unknown>;
   stt: SpeechToText;
-  extract(input: { text?: string; imageDataUrl?: string; context: ExtractContext }): Promise<{ out: Extraction; model: string; promptVersion: string }>;
+  extract(input: ExtractInput): Promise<{ out: Extraction; ocr?:string|null; model: string; promptVersion: string }>;
   post(action: 'transcript' | 'extraction' | 'fail', body: unknown): Promise<unknown>;
   heartbeatMs?: number;
 }
@@ -39,7 +41,8 @@ async function run(j: Job, d: WorkerDeps, lease: string): Promise<void> {
     for (const m of j.media.filter((x) => x.kind === 'voice')) {
       const f = await d.file(j.job.id, lease, m.id);
       if (f.bytes.byteLength > VOICE_MAX) throw new PermanentError('voice is longer than the speech-to-text limit (25 MB)');
-      const t = await d.stt.transcribe(f.bytes, { filename: `voice.${ext(m.mime, m.storage_path)}`, keywords: sttKeywords(ctxOf(j)), prompt: 'گزارش روزانهٔ کارگاه ساختمانی، به فارسی' });
+      const t = await d.stt.transcribe(f.bytes, { filename: `voice.${ext(m.mime, m.storage_path)}`, keywords: sttKeywords(ctxOf(j)), prompt: 'پیام فارسی پروژه. نام‌ها، مبالغ، واحد پول و تاریخ‌ها را دقیق بنویس.' });
+      if (!t.text.trim()) throw new Error('empty transcript');
       items.push({ media: m.id, text: t.text });
       model = `${t.provider}:${t.model}`;
     }
@@ -55,16 +58,45 @@ async function run(j: Job, d: WorkerDeps, lease: string): Promise<void> {
       if (m.caption && !parts.includes(m.caption)) parts.push(m.caption);
       if (m.kind === 'document' || (m.kind === 'image' && !READABLE_IMAGE.test(m.mime))) parts.push(`(یک فایل ${ext(m.mime, m.storage_path).toUpperCase()} هم فرستاده شد)`);
     }
-    const img = j.media.find((m) => m.kind === 'image' && READABLE_IMAGE.test(m.mime));
-    let imageDataUrl: string | undefined;
-    if (img) {
-      const f = await d.file(j.job.id, lease, img.id);
-      if (f.bytes.byteLength <= IMAGE_MAX && READABLE_IMAGE.test(f.mime)) imageDataUrl = `data:${f.mime};base64,${Buffer.from(f.bytes).toString('base64')}`;
+    const images:string[] = [];
+    const pdfs:string[] = [];
+    const documents:NonNullable<ExtractInput['documents']>=[];
+    let total = 0;
+    for(const doc of j.media.filter(m=>m.kind==='document'&&(m.mime==='application/pdf'||Object.hasOwn(TEXT_DOCUMENTS,m.mime)))){
+      const f=await d.file(j.job.id,lease,doc.id);
+      total+=f.bytes.byteLength;
+      if(total>30*1024*1024) throw new PermanentError('oversized documents');
+      const file_data='data:'+doc.mime+';base64,'+Buffer.from(f.bytes).toString('base64');
+      if(doc.mime==='application/pdf')pdfs.push(file_data);
+      else documents.push({filename:'file-'+documents.length+'.'+TEXT_DOCUMENTS[doc.mime],file_data});
     }
+    for (const img of j.media.filter((m) => m.kind === 'image' && READABLE_IMAGE.test(m.mime))) {
+      const f = await d.file(j.job.id, lease, img.id);
+      total += f.bytes.byteLength;
+      if (total > 30*1024*1024 || f.bytes.byteLength > IMAGE_MAX || !READABLE_IMAGE.test(f.mime)) throw new PermanentError('unreadable or oversized images');
+      images.push(`data:${f.mime};base64,${Buffer.from(f.bytes).toString('base64')}`);
+    }
+    const [imageDataUrl,...additionalImages] = images;
     const text = parts.join('\n').trim() || undefined;
     if (!text && !imageDataUrl) throw new PermanentError('nothing to read in this item');
-    const r = await d.extract({ text, imageDataUrl, context: ctxOf(j) });
+    const r = await d.extract({ text, imageDataUrl, additionalImages, pdfs, documents, context: ctxOf(j) });
     const done = toDrafts(r.out, ctxOf(j));
+    // One spoken event can supply a missing name or project account. Never
+    // propagate a match across multiple events, or override a flagged ambiguity.
+    if(done.cards.length===1 && j.media.some(m=>m.kind==='voice'&&m.transcript)){
+      const {kind,fields,guess}=done.cards[0];
+      const words=(s:string)=>' '+normFa(s).replace(/[^\p{L}\p{N}]+/gu,' ').trim()+' ';
+      const spoken=words(j.media.filter(m=>m.kind==='voice').map(m=>m.transcript).join(' '));
+      const personKey=kind==='work_log'?'crew_person_id':'person_id';
+      if(['payment','receipt','work_log','cheque'].includes(kind)&&!fields[personKey]&&!guess.person_id&&!guess[personKey]){
+        const matches=j.people.filter(p=>[p.name,...(p.aliases||[])].some(n=>words(n).trim().length>=3&&spoken.includes(words(n))));
+        if(matches.length===1)fields[personKey]=matches[0].id;
+      }
+      if((kind==='payment'||kind==='receipt'||(kind==='work_log'&&fields.paid))&&!fields.account_id&&!guess.account_id
+        &&j.accounts.length===1&&j.accounts[0].ledgerKind==='project'){
+        fields.account_id=j.accounts[0].id;
+      }
+    }
     // document cards are filed with the files of this message, in order (a drawing, a contract …)
     const docFiles = [...j.media.filter((m) => m.kind === 'document'), ...j.media.filter((m) => m.kind === 'image')];
     let nextFile = 0;
@@ -72,7 +104,9 @@ async function run(j: Job, d: WorkerDeps, lease: string): Promise<void> {
       const file = kind === 'document' ? docFiles[nextFile++] : undefined;
       return { kind, guess, fields: file ? { ...fields, media_ids: [file.id] } : fields };
     });
-    await d.post('extraction', { job: j.job.id, lease, cards, chips: done.chips, highlights: r.out.highlights, ocr: null, model: r.model, promptVersion: r.promptVersion });
+    if(!cards.length) cards.push({kind:'daily_note',fields:{body:text||r.ocr||'فایل پیوست'},guess:{body:'مورد مشخصی تشخیص داده نشد. متن را بررسی کنید.'}});
+    await d.post('extraction', { job: j.job.id, lease, cards, chips: done.chips, highlights: r.out.highlights,
+      ocr:docFiles.length===1?r.ocr??null:null, model: r.model, promptVersion: r.promptVersion });
     return;
   }
   throw new PermanentError(`unknown job kind ${j.job.kind}`);
@@ -85,7 +119,11 @@ export async function processJob(j: Job, d: WorkerDeps): Promise<'done' | 'faile
     await run(j, d, lease);
     return 'done';
   } catch (e) {
-    const err = e as Error & { status?: number };
+    const err = e as Error & { status?: number;code?:string };
+    if(err.status===429&&['credit_balance_exhausted','insufficient_quota'].includes(err.code||'')){
+      await d.post('fail',{job:j.job.id,lease,error:'provider_quota',permanent:false});
+      return 'failed';
+    }
     // the AI service refusing this input itself (too large, unsupported or unreadable file) will refuse it again; a
     // 400 about our settings (model, parameters, key) is not the file's fault and is retried, so a fixed setting helps
     const aboutSettings = /parameter|model|api key|organization|permission/i.test(err.message);

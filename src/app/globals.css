@@ -21,6 +21,7 @@
   --tint-a: rgba(96, 165, 250, .2); --tint-b: rgba(45, 212, 191, .17); --tint-c: rgba(167, 139, 250, .22);
   --grid: rgba(255, 255, 255, .08); --scrim: rgba(3, 6, 16, .55); --shadow: 0 24px 60px rgba(0, 0, 0, .35);
   --field-border: rgba(255, 255, 255, .18); --sheet-solid: #0b1126;
+  --font-vazirmatn: Vazirmatn;
   --font: var(--font-vazirmatn), Tahoma, system-ui, sans-serif;
   --r-lg: 24px; --r-md: 16px; --r-sm: 12px;
   color-scheme: dark;
@@ -689,6 +690,8 @@ input[type=search]::-webkit-search-cancel-button { -webkit-appearance: none; app
   background: radial-gradient(380px circle at var(--mx, -400px) var(--my, -400px), var(--glass-sheen), transparent 60%);
   opacity: 0; transition: opacity .35s ease; }
 .glass:hover::before { opacity: 1; }
+.app[data-dashboard] { background: var(--bg); }
+.app[data-dashboard] .glass::before { content: none; }
 .panel { transition: translate .4s cubic-bezier(.2, .8, .2, 1), border-color .3s; }
 .panel:hover { translate: 0 -3px; border-color: var(--glass-hi); }
 .nav .active { background: transparent; border-color: transparent; box-shadow: none; }

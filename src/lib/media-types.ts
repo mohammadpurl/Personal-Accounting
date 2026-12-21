@@ -9,3 +9,8 @@ export const STT_AUDIO: Record<string, string> = {
 
 /** Photos the AI can look at. */
 export const READABLE_IMAGE = /^image\/(jpeg|png|webp|gif)$/;
+export const TEXT_DOCUMENTS:Record<string,string>={
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document':'docx',
+  'application/msword':'doc','text/plain':'txt','text/markdown':'md',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation':'pptx',
+};

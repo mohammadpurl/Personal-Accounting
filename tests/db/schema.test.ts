@@ -10,6 +10,59 @@ const STRANGER = '00000000-0000-4000-8000-000000000005';
 
 const M = 1_000_000n * 10n; // one million Toman in Rial
 
+it('files a voice note directly under the project but keeps payments tied to people',async()=>{
+  const {inbox,drafts}=await inboxWithDrafts([
+    {kind:'daily_note',fields:{body:'project update'}},
+    {kind:'payment',fields:{amount_rial:'100',account_id:bank}},
+  ]);
+  await asUser(db,OWNER,async()=>{
+    const {items}=await one<{items:{id:string;revision:string}[]}>(db,`select dossier($1,'{"action":"queue"}')->'items' items`,[project]);
+    const revision=items.find(i=>i.id===inbox)!.revision;
+    const confirm=(people:string[])=>db.query('select dossier($1,$2)',[project,JSON.stringify({action:'confirm',id:inbox,revision,people})]);
+    await expect(confirm(['project','project'])).rejects.toThrow();
+    await confirm(['project','skip']);
+    expect(await one(db,'select body from daily_notes where draft_id=$1',[drafts[0]])).toMatchObject({body:'project update'});
+    await db.query('select undo_inbox($1)',[inbox]);
+  });
+});
+it('an owner files a shared voice per card, including via a linked bot, with no stale or repeated approval', async () => {
+  const { inbox, media, drafts } = await inboxWithDrafts([
+    { kind: 'daily_note', fields: { body: 'delivery' } },
+    { kind: 'payment', fields: { account_id: bank, amount_rial: '900' } },
+  ]);
+  const request = async (action: string, args = {}) => (await one<{ r: {
+    items: { id: string; revision: string; cards: { kind: string }[]; files: { transcript: string }[] }[]
+  } }>(db, 'select dossier($1,$2) r', [project, JSON.stringify({action,...args})])).r;
+  await asService(db, async () => {
+    await db.query("update media set transcript='voice text' where id=$1",[media]);
+    await db.query("insert into user_identities(user_id,channel,external_user_id,phone,default_ledger_id) values ($1,'telegram','88888','+989120000009',$2)",[OWNER,project]);
+  });
+  await asUser(db, FOREMAN, async () => { await expect(request('queue')).rejects.toThrow(/owner/); });
+  const approval = await asUser(db, OWNER, async () => {
+    expect((await request('history',{person:crew})).items).toHaveLength(0);
+    const revision = (await request('queue')).items.find(i=>i.id===inbox)!.revision;
+    const args = {id:inbox,revision,people:[crew,rezaei.slice(0,8)+':'+bank.slice(0,8)],files:{[drafts[0]]:[media],[drafts[1]]:[]}};
+    await expect(request('confirm',{...args,files:{[drafts[0]]:[STRANGER]}})).rejects.toThrow(/attachment/);
+    await expect(request('confirm',{...args,revision:'stale'})).rejects.toThrow(/review/);
+    await expect(request('confirm',{...args,people:[crew,STRANGER]})).rejects.toThrow();
+    return args;
+  });
+  await asService(db, async () => {
+    await db.query("select bot_dossier('telegram','88888',$1)",[JSON.stringify({action:'confirm',...approval})]);
+  });
+  await asUser(db,OWNER,async () => {
+    await expect(request('confirm',approval)).rejects.toThrow();
+    const result = (await request('history',{person:crew})).items[0];
+    expect(result.files[0].transcript).toBe('voice text');
+    expect((await request('search',{q:'voice text'})).items[0].id).toBe(inbox);
+    expect(result.cards.map(c=>c.kind)).toEqual(['daily_note']);
+    expect((await request('history',{person:rezaei})).items[0].cards[0].kind).toBe('payment');
+    expect((await request('history',{person:rezaei})).items[0].files).toHaveLength(0);
+    await db.query('select undo_inbox($1)',[inbox]);
+    expect((await request('history',{person:crew})).items).toHaveLength(0);
+  });
+});
+
 let db: PGlite;
 let ws: string;
 let project: string;
@@ -21,6 +74,19 @@ let rezaei: string;
 let crew: string;
 let omid: string;
 let frame: string;
+
+it('scopes assignments, balances and schedules to the project owner',async()=>{
+  const work=async (request:object)=>(await one<{v:{tasks:{id:string;late:boolean;done:boolean}[];progress:unknown[]}}>(db,
+    'select project_work($1,$2) v',[project,JSON.stringify(request)])).v;
+  await asUser(db,STRANGER,async()=>{await expect(work({action:'report'})).rejects.toThrow(/owner/)});
+  await asUser(db,OWNER,async()=>{
+    const r=await work({action:'task',title:'inspection',stage:frame,person:crew,due:'2020-01-02'});
+    expect(r.tasks[0].late).toBe(true);
+    expect(r.progress.length).toBeGreaterThan(0);
+    expect((await work({action:'toggle',id:r.tasks[0].id,done:true})).tasks[0].done).toBe(true);
+    await db.query("select dossier($1, '{\"action\":\"report\"}')",[project]);
+  });
+});
 
 async function inboxWithDrafts(drafts: { kind: string; fields: Record<string, unknown> }[], sender = OWNER) {
   return asService(db, async () => {
@@ -871,6 +937,20 @@ describe('the sender hears back even when it fails', () => {
       const age = async (id: string) => (await one<{ h: number }>(db, `select (extract(epoch from now() - received_at) / 3600)::float8 h from inbox_items where id = $1`, [id])).h;
       expect(await age(late)).toBeGreaterThan(19);
       expect(await age(wild)).toBeLessThan(1);
+    });
+  });
+  it('deduplicates web uploads, checks ownership, and never notifies a group',async()=>{
+    const json=JSON.stringify([{path:project+'/inbox/web.ogg',kind:'voice',mime:'audio/ogg',size:22,hash:sha(121)}]);
+    const upload=(actor:string)=>one<{id:string}>(db,'select web_intake($1,$2,$3,null,$4) id',[actor,project,OWNER,json]);
+    await asUser(db,OWNER,async()=>{await expect(upload(OWNER)).rejects.toThrow(/permission denied/)});
+    await asService(db,async()=>{
+      await expect(upload(FOREMAN)).rejects.toThrow(/owner/);
+      const first=await upload(OWNER);
+      expect(await upload(OWNER)).toEqual(first);
+      expect((await one<{kind:string}>(db,"select kind from jobs where dedupe_key=$1",['inbox:'+first.id])).kind).toBe('transcribe');
+      const shared=await one<{id:string}>(db,"select ingest_message('telegram','88888','-100','600','test') id");
+      expect((await one<{chat:string|null}>(db,'select chat_id chat from inbox_items where id=$1',[shared.id])).chat).toBeNull();
+      await db.query("select queue_due('telegram')");
     });
   });
 });

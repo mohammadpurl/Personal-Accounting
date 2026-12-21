@@ -4,10 +4,13 @@
 import type { BotApi, TgMessage, TgUpdate } from './tgapi';
 import { toLatinDigits, toPersianDigits } from '../money';
 import { READABLE_IMAGE, STT_AUDIO } from '../media-types';
+import { commands, handleDossier, type Dossier } from '../dossier';
 
 export type MediaKind = 'voice' | 'image' | 'document' | 'video' | 'other';
 export interface OutFile { fileId: string; mime: string; kind: MediaKind; filename?: string; durationMs?: number; caption?: string; size?: number }
 export interface Core {
+  original?(user:string,id:string):Promise<{bytes:Uint8Array;name:string}>;
+  dossier?(externalUser:string, request:object):Promise<Dossier>;
   linked(externalUser: string): Promise<boolean>;
   link(l: { senderId: string; contactUserId: string; phone: string; code: string }): Promise<void>;
   ingest(meta: { externalUser: string; chat: string; message: string; text?: string; album?: string; sentAt?: string; files: Omit<OutFile, 'fileId'>[] }, bytes: Uint8Array[]): Promise<void>;
@@ -18,7 +21,7 @@ export const MSG = {
   notYours: 'این شمارهٔ خود شما نیست؛ شاید مخاطب دیگری را فرستادید. فقط دکمهٔ «ارسال شمارهٔ خودم» را بزنید.',
   askCode: 'شماره‌تان ثبت شد. حالا در سایت به بخش «اتصال ربات» بروید، کد شش‌رقمی را بگیرید و همین‌جا بنویسید. کد ده دقیقه اعتبار دارد.',
   waitingCode: 'شماره‌تان رسیده است. فقط کد شش‌رقمی را از سایت، بخش «اتصال ربات»، بگیرید و همین‌جا بنویسید.',
-  linked: 'حسابتان وصل شد.\nهمین‌جا بفرستید: ویس، عکس رسید، چک یا فاکتور.\nسند و نقشه را «به‌صورت فایل» بفرستید تا کیفیتش کم نشود.\nتا صاحب‌کار در سایت تأیید نکند، چیزی ثبت نمی‌شود.\nراهنما: /help',
+  linked: 'حسابتان وصل شد. ویس و عکس را همین‌جا بفرستید. سند و نقشه را به‌صورت فایل بفرستید. ثبت در پرونده به تأیید صاحب‌کار نیاز دارد.\n'+commands,
   noProject: 'هنوز در هیچ پروژه‌ای عضو نیستید. از صاحب‌کار بخواهید شما را به پروژه اضافه کند.',
   alreadyLinked: 'حسابتان وصل است.',
   codeShape: 'کد باید شش رقم باشد. همان کدی را که سایت نشان می‌دهد بنویسید.',
@@ -88,6 +91,21 @@ export const siteUnavailable = (e: unknown) => {
 // photos sent together (an album) get one «received» reply, not one each
 const albumsAnswered = new Map<string, number>();
 
+/** Only explicit chat:linked-user pairs. Shared chats never execute commands or receive private replies. */
+export async function sharedIntake(u:TgUpdate,api:BotApi,core:Core,allowed:string) {
+  const m=u.channel_post??u.message;
+  if(!m||!['group','supergroup','channel'].includes(m.chat.type)||m.chat.id>=0||m.text?.trimStart().startsWith('/')) return;
+  const chat=String(m.chat.id);
+  const user=allowed.split(',').map(x=>x.trim().split(':')).find(([id])=>id===chat)?.[1];
+  if(!user||!/^\d+$/.test(user)||(!u.channel_post&&String(m.from?.id)!==user)||!await core.linked(user))return;
+  const files=filesOf(m);
+  if((!files.length&&!m.text?.trim())||files.some(x=>(x.size??0)>BOT_FILE_MAX))return;
+  const bytes=await Promise.all(files.map(x=>api.download(x.fileId)));
+  await core.ingest({externalUser:user,chat,message:String(m.message_id),text:m.text,album:m.media_group_id,
+    sentAt:m.date?new Date(m.date*1000).toISOString():undefined,
+    files:files.map(f=>({kind:f.kind,mime:f.mime,filename:f.filename,caption:f.caption,durationMs:f.durationMs}))},bytes);
+}
+
 export async function handleUpdate(u: TgUpdate, api: BotApi, core: Core, pending: Pending, now = Date.now()): Promise<void> {
   if (u.edited_message) {
     const e = u.edited_message;
@@ -96,7 +114,7 @@ export async function handleUpdate(u: TgUpdate, api: BotApi, core: Core, pending
   }
   const m = u.message;
   if (!m?.from) return;
-  const text = toLatinDigits(m.text?.trim() ?? '');
+  const text = toLatinDigits(m.text?.trim() ?? '').replace(/^\/ask(?:@\w+)?(?=\s|$)/i,'/ask');
   if (m.chat.type !== 'private') { // groups are not read; a /start there gets one pointer to the private chat
     if (/^\/start(@\w+)?$/.test(text)) await api.send(m.chat.id, MSG.privateOnly);
     return;
@@ -113,7 +131,7 @@ export async function handleUpdate(u: TgUpdate, api: BotApi, core: Core, pending
     return;
   }
   if (text === '/help') {
-    await api.send(chat, (await core.linked(user)) ? MSG.help : `${MSG.help}\n\n${MSG.helpUnlinked}`);
+    await api.send(chat, (await core.linked(user)) ? MSG.help+'\n'+commands : `${MSG.help}\n\n${MSG.helpUnlinked}`);
     return;
   }
 
@@ -160,6 +178,23 @@ export async function handleUpdate(u: TgUpdate, api: BotApi, core: Core, pending
 
   if (!(await core.linked(user))) {
     await api.send(chat, p?.phone ? MSG.waitingCode : MSG.notLinked, p?.phone ? undefined : 'contact');
+    return;
+  }
+  if (/^\/(people|queue|file|confirm|reject|original|accounts|report|find|ask)(?:\s|$)/.test(text)) {
+    const query = core.dossier;
+    if (!query || chat !== user) return;
+    try {
+      if(text.startsWith('/original')){
+        const id=text.split(/\s+/)[1];
+        if(!core.original||!api.document||!/^[a-f0-9-]{36}$/.test(id))return api.send(chat,commands);
+        const file=await core.original(user,id);
+        await api.document(chat,file.bytes,file.name);
+        return;
+      }
+      await handleDossier(text, request => query(user, request), s => api.send(chat,s));
+    } catch {
+      await api.send(chat,'نتیجه مشخص نشد. دسترسی مالک، کد شخص و فیلدهای کارت را بررسی کنید. پیش از تکرار، /queue را ببینید.');
+    }
     return;
   }
   const files = filesOf(m);
