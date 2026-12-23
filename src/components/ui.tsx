@@ -1,6 +1,6 @@
 'use client';
-// Shared controls: icon, custom dropdown (searchable when long), Jalali date picker, modal sheet, toast.
-// All keyboard-accessible and RTL; no native <select> or <input type="date">.
+// Shared controls: icon, custom dropdown (searchable when long), dual-calendar date picker, modal sheet, toast.
+// Shared keyboard-accessible RTL controls.
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { createPortal } from 'react-dom';
 import {
@@ -29,10 +29,10 @@ function usePlacement(open: boolean, btn: React.RefObject<HTMLElement | null>, p
     const p = pop.current;
     p.classList.remove('up');
     if (getComputedStyle(p).position === 'fixed') return; // phone: the calendar is its own bottom sheet
-    const sheet = btn.current.closest('.sheet') as HTMLElement | null;
+    const sheet = btn.current.closest('.sheet,dialog') as HTMLElement | null;
     const r = btn.current.getBoundingClientRect();
     const lim = sheet ? sheet.getBoundingClientRect().bottom - ((sheet.querySelector('.sheet-foot') as HTMLElement | null)?.offsetHeight ?? 0) : innerHeight;
-    const ceil = sheet ? (sheet.querySelector('.sheet-head') as HTMLElement).getBoundingClientRect().bottom : 0;
+    const ceil = sheet?.querySelector('.sheet-head')?.getBoundingClientRect().bottom ?? sheet?.getBoundingClientRect().top ?? 0;
     if (r.bottom + p.offsetHeight + 8 > lim) {
       if (r.top - ceil >= p.offsetHeight + 8) p.classList.add('up');
       else if (sheet) sheet.scrollTop += p.getBoundingClientRect().bottom - lim + 8;
@@ -53,8 +53,8 @@ function useOutside(ref: React.RefObject<HTMLElement | null>, onOut: () => void,
 
 export interface Option { value: string; label: string; hint?: string; swatch?: string }
 
-export function Dropdown({ options, value, onChange, labelledBy, warn, invalid, placeholder = 'انتخاب کنید', className }: {
-  options: Option[]; value: string | undefined; onChange: (v: string) => void; labelledBy?: string; warn?: boolean; invalid?: boolean; placeholder?: string; className?: string;
+export function Dropdown({ options, disabled, ariaLabel, value, onChange, labelledBy, warn, invalid, placeholder = 'انتخاب کنید', className }: {
+  options: Option[]; disabled?: boolean; ariaLabel?: string; value: string | undefined; onChange: (v: string) => void; labelledBy?: string; warn?: boolean; invalid?: boolean; placeholder?: string; className?: string;
 }) {
   const id = useId();
   const [open, setOpen] = useState(false);
@@ -90,8 +90,8 @@ export function Dropdown({ options, value, onChange, labelledBy, warn, invalid, 
 
   return (
     <div className={`dd${warn ? ' warn' : ''}${invalid ? ' err' : ''}${className ? ` ${className}` : ''}`} ref={host}>
-      <button type="button" className="dd-btn" ref={btn} aria-haspopup="listbox" aria-expanded={open} data-invalid={invalid || undefined}
-        aria-labelledby={`${labelledBy ? `${labelledBy} ` : ''}${id}-b`} id={`${id}-b`}
+      <button type="button" className="dd-btn" ref={btn} disabled={disabled} aria-label={ariaLabel} aria-haspopup="listbox" aria-expanded={open} data-invalid={invalid || undefined}
+        aria-labelledby={labelledBy ? `${labelledBy} ${id}-b` : undefined} id={`${id}-b`}
         onClick={() => (open ? close() : openList())}
         onKeyDown={(e) => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); openList(); } }}>
         <span className={`v${current ? '' : ' ph'}`}>
@@ -114,7 +114,7 @@ export function Dropdown({ options, value, onChange, labelledBy, warn, invalid, 
             {shown.length === 0 && <li className="dd-empty" role="presentation">چیزی پیدا نشد</li>}
             {shown.map((o, i) => (
               <li key={o.value} id={`${id}-o${i}`} role="option" aria-selected={o.value === value} className={i === kb ? 'kb' : undefined}
-                onClick={() => pick(o)} onPointerMove={() => setKb(i)}>
+                data-value={o.value} onClick={e => {e.preventDefault();pick(o)}} onPointerMove={() => setKb(i)}>
                 <Icon name="check" size="sm" className="tick" />
                 {o.swatch && <span className="sw" style={{ background: o.swatch }} aria-hidden="true" />}
                 <span>{o.label}</span>
@@ -128,14 +128,25 @@ export function Dropdown({ options, value, onChange, labelledBy, warn, invalid, 
   );
 }
 
-// ---------- Jalali date picker ----------
+// ---------- dual-calendar date picker ----------
 
-export function DatePicker({ value, onChange, labelledBy, warn, invalid, placeholder = 'انتخاب تاریخ', today, title }: {
-  value: string | undefined; onChange: (iso: string) => void; labelledBy?: string; warn?: boolean; invalid?: boolean; placeholder?: string; today: string; title?: string;
+export function DatePicker({ value, clearable, onChange, labelledBy, warn, invalid, placeholder = 'انتخاب تاریخ', today, title }: {
+  clearable?:boolean; value: string | undefined; onChange: (iso: string) => void; labelledBy?: string; warn?: boolean; invalid?: boolean; placeholder?: string; today: string; title?: string;
 }) {
   const id = useId();
-  const t = isoToJalali(today);
-  const start = value ? isoToJalali(value) : t;
+  const [gregorian,setGregorian]=useState(false);
+  const fromIso=(iso:string,g=gregorian)=>{
+    if(!g)return isoToJalali(iso);
+    const [jy,jm,jd]=iso.split('-').map(Number);
+    return {jy,jm,jd};
+  };
+  const asIso=(date:ReturnType<typeof isoToJalali>)=>gregorian
+    ? [date.jy,String(date.jm).padStart(2,'0'),String(date.jd).padStart(2,'0')].join('-')
+    : jalaliToIso(date);
+  const daysIn=(year:number,month:number)=>gregorian?new Date(Date.UTC(year,month,0)).getUTCDate():monthLength(year,month);
+  const display=(iso:string)=>gregorian?iso:formatJalali(iso);
+  const t = fromIso(today);
+  const start = value ? fromIso(value) : t;
   const [open, setOpen] = useState(false);
   const [view, setView] = useState({ jy: start.jy, jm: start.jm });
   const [focusD, setFocusD] = useState(start.jd);
@@ -143,8 +154,8 @@ export function DatePicker({ value, onChange, labelledBy, warn, invalid, placeho
   usePlacement(open, btn, pop);
   const close = useCallback((focus?: boolean) => { setOpen(false); if (focus) btn.current?.focus(); }, []);
   useOutside(host, () => close(), open);
-  const len = monthLength(view.jy, view.jm);
-  const offset = weekdayIndex(jalaliToIso({ jy: view.jy, jm: view.jm, jd: 1 }));
+  const len = daysIn(view.jy, view.jm);
+  const offset = weekdayIndex(asIso({ jy: view.jy, jm: view.jm, jd: 1 }));
   const shift = (n: number) => setView((v) => { let jm = v.jm + n, jy = v.jy; while (jm < 1) { jm += 12; jy--; } while (jm > 12) { jm -= 12; jy++; } return { jy, jm }; });
   // Focus goes to the days only when the calendar opens or the keys move inside it; the month buttons keep their focus.
   const focusGrid = useRef(false);
@@ -160,8 +171,8 @@ export function DatePicker({ value, onChange, labelledBy, warn, invalid, placeho
     return () => el?.removeEventListener('focusout', h);
   }, [open]);
   const move = (days: number) => {
-    let d = focusD + days;
-    if (d < 1) { const pj = view.jm === 1 ? { jy: view.jy - 1, jm: 12 } : { jy: view.jy, jm: view.jm - 1 }; d += monthLength(pj.jy, pj.jm); setView(pj); }
+    let d = Math.min(focusD,len) + days;
+    if (d < 1) { const pj = view.jm === 1 ? { jy: view.jy - 1, jm: 12 } : { jy: view.jy, jm: view.jm - 1 }; d += daysIn(pj.jy, pj.jm); setView(pj); }
     else if (d > len) { d -= len; shift(1); }
     setFocusD(d);
   };
@@ -172,22 +183,30 @@ export function DatePicker({ value, onChange, labelledBy, warn, invalid, placeho
     else if (e.key === 'PageUp') { e.preventDefault(); focusGrid.current = true; shift(-1); }
     else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); }
   };
-  const sel = value ? isoToJalali(value) : undefined;
+  const sel = value ? fromIso(value) : undefined;
 
   return (
     <div className={`dd${warn ? ' warn' : ''}${invalid ? ' err' : ''}`} ref={host}>
       <button type="button" className="dd-btn" ref={btn} aria-haspopup="dialog" aria-expanded={open} id={`${id}-b`} data-invalid={invalid || undefined}
-        aria-labelledby={`${labelledBy ? `${labelledBy} ` : ''}${id}-b`}
-        onClick={() => { if (open) close(); else { const s = value ? isoToJalali(value) : t; setView({ jy: s.jy, jm: s.jm }); setFocusD(s.jd); focusGrid.current = true; setOpen(true); } }}>
-        <span className={`v${value ? '' : ' ph'}`}>{value ? formatJalali(value) : placeholder}</span>
+        aria-labelledby={labelledBy ? `${labelledBy} ${id}-b` : undefined}
+        onClick={() => { if (open) close(); else { const s = value ? fromIso(value) : t; setView({ jy: s.jy, jm: s.jm }); setFocusD(s.jd); focusGrid.current = true; setOpen(true); } }}>
+        <span className={`v${value ? '' : ' ph'}`}>{value ? display(value) : placeholder}</span>
         <Icon name="calendar" size="sm" />
       </button>
       {open && (
-        <div className="dd-pop dp" ref={pop} role="dialog" aria-label="انتخاب تاریخ" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); close(true); } }}>
+        <div className="dd-pop dp" ref={pop} role="dialog" aria-label="انتخاب تاریخ" onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); } }}>
           {title && <div className="dp-field" aria-hidden="true">{title}</div>}
+          <div className="dp-modes">
+            {clearable&&value&&<button type="button" onClick={()=>{onChange('');close(true)}}>پاک کردن</button>}
+            {[false,true].map(g=><button type="button" key={String(g)} aria-pressed={g===gregorian} onClick={()=>{
+              if(g===gregorian)return;
+              const day=fromIso(value||asIso({...view,jd:Math.min(focusD,len)}),g);
+              setGregorian(g);setView({jy:day.jy,jm:day.jm});setFocusD(day.jd);
+            }}>{g?'میلادی':'شمسی'}</button>)}
+          </div>
           <div className="dp-head">
             <button type="button" className="icon-btn sm" aria-label="ماه قبل" onClick={() => shift(-1)}><Icon name="right" size="sm" /></button>
-            <b className="dp-title" aria-live="polite">{formatJalaliMonth(view.jy, view.jm)}</b>
+            <b className="dp-title" aria-live="polite">{gregorian?new Intl.DateTimeFormat('fa-IR-u-ca-gregory',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(Date.UTC(view.jy,view.jm-1,1))):formatJalaliMonth(view.jy, view.jm)}</b>
             <button type="button" className="icon-btn sm" aria-label="ماه بعد" onClick={() => shift(1)}><Icon name="left" size="sm" /></button>
           </div>
           <div className="dp-week" aria-hidden="true">{WEEKDAYS_SHORT.map((w) => <span key={w}>{w}</span>)}</div>
@@ -195,15 +214,15 @@ export function DatePicker({ value, onChange, labelledBy, warn, invalid, placeho
             {Array.from({ length: offset }, (_, i) => <span key={`e${i}`} />)}
             {Array.from({ length: len }, (_, i) => {
               const d = i + 1;
-              const iso = jalaliToIso({ jy: view.jy, jm: view.jm, jd: d });
+              const iso = asIso({ jy: view.jy, jm: view.jm, jd: d });
               const isSel = !!sel && sel.jy === view.jy && sel.jm === view.jm && sel.jd === d;
               const isToday = t.jy === view.jy && t.jm === view.jm && t.jd === d;
               return (
-                <button key={d} type="button" data-d={d} tabIndex={d === Math.min(focusD, len) ? 0 : -1}
+                <button key={d} type="button" data-d={d} data-iso={iso} tabIndex={d === Math.min(focusD, len) ? 0 : -1}
                   className={`dp-day${isSel ? ' sel' : ''}${isToday ? ' today' : ''}`} aria-pressed={isSel}
-                  aria-label={`${formatJalali(iso)}${isToday ? '، امروز' : ''}`}
+                  aria-label={`${display(iso)}${isToday ? '، امروز' : ''}`}
                   onClick={() => { onChange(iso); close(true); }}>
-                  {toPersianDigits(d)}
+                  {gregorian?d:toPersianDigits(d)}
                 </button>
               );
             })}
@@ -309,30 +328,37 @@ export const useToast = () => useContext(ToastCtx);
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [msg, setMsg] = useState<ToastMsg | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const [paused,pause]=useState(false);
+  const serial=useRef(0);
   const reduce = useReducedMotion();
   const show = useCallback((text: string, action?: ToastMsg['action'], tone?: Tone) => {
-    clearTimeout(timer.current);
-    setMsg({ id: Date.now(), text, action, tone });
-    timer.current = setTimeout(() => setMsg(null), action ? 7000 : 2800);
+    pause(false);
+    setMsg(text?{ id: ++serial.current, text, action, tone }:null);
   }, []);
+  useEffect(()=>{
+    if(!msg||paused)return;
+    const timer=setTimeout(()=>setMsg(null),msg.tone==='error'||msg.action?9000:5000);
+    return ()=>clearTimeout(timer);
+  },[msg,paused]);
   return (
     <ToastCtx.Provider value={show}>
       {children}
-      <div aria-live="polite" role="status">
-        <AnimatePresence>
-          {msg && (
-            <motion.div key={msg.id} className={`toast${msg.tone ? ` ${msg.tone}` : ''}`} initial={reduce ? false : { opacity: 0, y: 24, scale: 0.94 }} animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={reduce ? undefined : { opacity: 0, y: 16 }} transition={{ type: 'spring', stiffness: 420, damping: 26 }}>
-              <Icon name={msg.tone === 'error' ? 'alert' : msg.tone === 'info' ? 'msg' : 'check'} />
-              <span className="toast-msg">{msg.text}</span>
-              {msg.action && (
-                <button type="button" className="toast-act" onClick={() => { setMsg(null); try { msg.action!.run(); } catch (e) { show((e as Error).message, undefined, 'error'); } }}>{msg.action.label}</button>
-              )}
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </div>
+      <AnimatePresence>
+        {msg&&<motion.div key={msg.id} role={msg.tone==='error'?'alert':'status'} dir="rtl"
+          className={`toast app-toast ${msg.tone||'success'}`}
+          onMouseEnter={()=>pause(true)} onMouseLeave={()=>pause(false)}
+          onFocus={()=>pause(true)} onBlur={()=>pause(false)}
+          initial={reduce?false:{opacity:0,y:10}} animate={{opacity:1,y:0}}
+          exit={reduce?undefined:{opacity:0,y:6}} transition={{duration:.18}}>
+          <span className="toast-icon"><Icon name={msg.tone==='error'?'alert':msg.tone==='info'?'msg':'check'}/></span>
+          <span className="toast-msg">{msg.text}</span>
+          {msg.action&&<button type="button" className="toast-act" onClick={()=>{
+            setMsg(null);
+            try{msg.action!.run()}catch(e){show((e as Error).message,undefined,'error')}
+          }}>{msg.action.label}</button>}
+          <button type="button" className="toast-dismiss" aria-label="بستن اعلان" onClick={()=>setMsg(null)}><Icon name="x" size="sm"/></button>
+        </motion.div>}
+      </AnimatePresence>
     </ToastCtx.Provider>
   );
 }

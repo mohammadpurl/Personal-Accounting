@@ -1,0 +1,30 @@
+import {createHmac} from 'node:crypto';
+import {expect,it,vi,afterEach} from 'vitest';
+import {POST} from '../src/app/api/worker/route';
+import {pollTelegram} from '../src/server/poll-telegram';
+import {processNext} from '../src/server/cloud-worker';
+vi.mock('@/server/db',()=>({admin:()=>({})}));
+vi.mock('@/server/poll-telegram',()=>({pollTelegram:vi.fn(async()=>'ok')}));
+vi.mock('@/server/cloud-worker',()=>({processNext:vi.fn(async()=>'idle')}));
+afterEach(()=>vi.unstubAllEnvs());
+it('rejects missing and stale scheduler credentials before touching a queue',async()=>{
+  const secret='a'.repeat(40);
+  vi.stubEnv('RELAY_SECRET',secret);
+  vi.stubEnv('TELEGRAM_CREDENTIAL_KEY','a'.repeat(64));
+  vi.stubEnv('OPENAI_API_KEY','test');
+  const tick=(offset:number,valid=true)=>{
+    const t=String(Math.floor(Date.now()/1000)+offset);
+    const key=createHmac('sha256',secret).update('supabase-cron-v1').digest('hex');
+    const sig=createHmac('sha256',key).update(t).digest('hex');
+    return POST(new Request('https://test.invalid/api/worker',{method:'POST',headers:valid?{'x-worker-time':t,'x-worker-signature':sig}:{}}));
+  };
+  expect((await tick(0,false)).status).toBe(401);
+  expect((await tick(-120)).status).toBe(401);
+  expect(pollTelegram).not.toHaveBeenCalled();
+  expect(processNext).not.toHaveBeenCalled();
+  expect(await (await tick(0)).json()).toEqual({telegram:'ok',ai:'idle'});
+  vi.mocked(pollTelegram).mockRejectedValueOnce(Error('private details'));
+  const result=await tick(0);
+  expect(result.status).toBe(503);
+  expect(await result.json()).toEqual({telegram:'error',ai:'idle'});
+});

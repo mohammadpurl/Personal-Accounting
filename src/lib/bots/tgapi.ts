@@ -20,7 +20,7 @@ export type Keyboard = 'contact' | 'remove' | {force_reply:true;input_field_plac
 export interface BotApi {
   answer?(id:string):Promise<void>;
   document?(chat:string,bytes:Uint8Array,name:string):Promise<void>;
-  getUpdates(offset: number, timeoutSec: number): Promise<TgUpdate[]>;
+  getUpdates(offset: number, timeoutSec: number, limit?:number): Promise<TgUpdate[]>;
   download(fileId: string): Promise<Uint8Array>;
   /** `replyTo`: the message this answers, shown quoted above the answer (sent anyway if that message is gone). */
   send(chatId: number | string, text: string, keyboard?: Keyboard, replyTo?: number | string): Promise<void>;
@@ -47,7 +47,7 @@ export function botApi(base: string, token: string, fetchImpl: typeof fetch = fe
       if(!res.ok||!(await res.json()).ok) throw new BotApiError('file delivery failed');
     },
     answer: id=>call('answerCallbackQuery',{callback_query_id:id}),
-    getUpdates: (offset, timeoutSec) => call<TgUpdate[]>('getUpdates', { offset, timeout: timeoutSec, allowed_updates: ['message', 'edited_message', ...(base==='https://api.telegram.org'?['callback_query']:[]), ...(process.env.TELEGRAM_INTAKE_CHATS && base==='https://api.telegram.org'?['channel_post']:[])] }, (timeoutSec + 15) * 1000),
+    getUpdates: (offset, timeoutSec, limit) => call<TgUpdate[]>('getUpdates', { offset, limit, timeout: timeoutSec, allowed_updates: base==='https://api.telegram.org'?['message','callback_query']:['message','edited_message'] }, (timeoutSec + 15) * 1000),
     async download(fileId) {
       const f = await call<{ file_path: string }>('getFile', { file_id: fileId });
       const r = await fetchImpl(`${base}/file/bot${token}/${f.file_path}`, { signal: AbortSignal.timeout(120_000) })

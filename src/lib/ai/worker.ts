@@ -1,3 +1,4 @@
+import {mapBounded} from '../network';
 // One job on the relay: a voice is turned into text; then the text, transcripts and photo are read by the AI and
 // handed back as draft cards. Every call carries the job's lease, so a worker whose claim was taken over cannot write.
 // While the job runs it sends a heartbeat, so a long voice is not handed to a second worker. Any failure is reported:
@@ -22,9 +23,14 @@ export interface WorkerDeps {
   heartbeat(job: number, lease: string): Promise<unknown>;
   stt: SpeechToText;
   extract(input: ExtractInput): Promise<{ out: Extraction; ocr?:string|null; model: string; promptVersion: string }>;
-  post(action: 'transcript' | 'extraction' | 'fail', body: unknown): Promise<unknown>;
+  post(action: 'transcript' | 'extraction' | 'fail', body: JobResult): Promise<unknown>;
   heartbeatMs?: number;
 }
+type JobResult={job:number;lease:string} & (
+  | {items:{media:string;text:string}[];model:string}
+  | {cards:unknown[];chips:string[];highlights:string[];ocr?:string|null;model:string;promptVersion:string}
+  | {error:string;permanent:boolean}
+);
 
 /** A failure that retrying cannot fix (the file itself is the problem). */
 export class PermanentError extends Error {}
@@ -36,16 +42,15 @@ const VOICE_MAX = 25 * 1024 * 1024; // the speech-to-text upload limit
 
 async function run(j: Job, d: WorkerDeps, lease: string): Promise<void> {
   if (j.job.kind === 'transcribe') {
-    const items = [];
-    let model = d.stt.name;
-    for (const m of j.media.filter((x) => x.kind === 'voice')) {
+    const voices = await mapBounded(j.media.filter(x=>x.kind==='voice'),2,async m=>{
       const f = await d.file(j.job.id, lease, m.id);
       if (f.bytes.byteLength > VOICE_MAX) throw new PermanentError('voice is longer than the speech-to-text limit (25 MB)');
       const t = await d.stt.transcribe(f.bytes, { filename: `voice.${ext(m.mime, m.storage_path)}`, keywords: sttKeywords(ctxOf(j)), prompt: 'پیام فارسی پروژه. نام‌ها، مبالغ، واحد پول و تاریخ‌ها را دقیق بنویس.' });
       if (!t.text.trim()) throw new Error('empty transcript');
-      items.push({ media: m.id, text: t.text });
-      model = `${t.provider}:${t.model}`;
-    }
+      return {item:{media:m.id,text:t.text},model:t.provider+':'+t.model};
+    });
+    const items=voices.map(v=>v.item);
+    const model=voices.at(-1)?.model??d.stt.name;
     if (!items.length) throw new PermanentError('no voice in this item');
     await d.post('transcript', { job: j.job.id, lease, items, model });
     return;
@@ -102,7 +107,11 @@ async function run(j: Job, d: WorkerDeps, lease: string): Promise<void> {
     let nextFile = 0;
     const cards = done.cards.map(({ kind, fields, guess }) => {
       const file = kind === 'document' ? docFiles[nextFile++] : undefined;
-      return { kind, guess, fields: file ? { ...fields, media_ids: [file.id] } : fields };
+      if(!file)return {kind,guess,fields};
+      // Preserve the primary original. Include additional pages the model actually read.
+      const media_ids=done.cards.length===1?docFiles.filter(m=>m===file||READABLE_IMAGE.test(m.mime)
+        ||m.mime==='application/pdf'||Object.hasOwn(TEXT_DOCUMENTS,m.mime)).map(m=>m.id):[file.id];
+      return {kind,guess,fields:{...fields,media_ids}};
     });
     if(!cards.length) cards.push({kind:'daily_note',fields:{body:text||r.ocr||'فایل پیوست'},guess:{body:'مورد مشخصی تشخیص داده نشد. متن را بررسی کنید.'}});
     await d.post('extraction', { job: j.job.id, lease, cards, chips: done.chips, highlights: r.out.highlights,

@@ -9,6 +9,28 @@ const fake='12345678:'+randomBytes(23).toString('base64url');
 const key=randomBytes(32);
 const context={user_id:randomUUID(),ledger_id:randomUUID(),bot_id:'12345678',revision:randomUUID()};
 
+it('offers continuation after every part and only finishes from the paired private chat',async()=>{
+  const bot:PersonalBot={...context,credential:'',chat_id:'3',username:'testbot',updated_at:'',next_update:0};
+  const version=randomUUID();
+  const rpc=vi.fn(async()=>({data:{version,count:2,files:1,project:'A'},error:null}));
+  const db={rpc} as unknown as SupabaseClient;
+  const send=vi.fn<BotApi['send']>().mockResolvedValue(undefined);
+  const api:BotApi={getUpdates:vi.fn(),send,download:vi.fn()};
+  const chat={id:3,type:'private'};
+  await personalUpdate(db,bot,api,{update_id:1,message:{message_id:2,chat,from:{id:3},text:'same subject'}});
+  expect(send.mock.calls[0][1]).toContain('مورد دیگری');
+  const buttons=(send.mock.calls[0][2] as {inline_keyboard:{callback_data:string}[][]}).inline_keyboard.flat();
+  expect(buttons.map(b=>b.callback_data)).toEqual(['more','finish','undo','discard'].map(a=>'topic:'+a+':'+version));
+  expect(buttons.every(b=>b.callback_data.length<=64)).toBe(true);
+  const click=(id:number)=>personalUpdate(db,bot,api,{update_id:2,callback_query:{
+    id:'cb',from:{id},data:'topic:finish:'+version,message:{chat,message_id:3,from:{id:Number(bot.bot_id)}},
+  }});
+  await click(4);
+  expect(rpc).toHaveBeenCalledOnce();
+  await click(3);
+  expect(rpc).toHaveBeenLastCalledWith('telegram_topic',{p_revision:context.revision,p_chat:'3',p_request:{action:'finish',version}});
+});
+
 it('binds encrypted credentials to the account, bot, ledger and revision',()=>{
   const credential=seal(fake,key,context);
   expect(credential).not.toContain(fake);
@@ -47,7 +69,7 @@ it('ignores unrelated messages, pairs a private chat and uses the account revisi
   await deliver(4,'hello');
   expect(rpc).toHaveBeenCalledOnce();
   await deliver(3,'hello');
-  expect(rpc).toHaveBeenLastCalledWith('personal_bot_action',{p_revision:context.revision,p_chat:'3',p_request:expect.objectContaining({action:'intake',text:'hello'})});
+  expect(rpc).toHaveBeenLastCalledWith('telegram_topic',{p_revision:context.revision,p_chat:'3',p_request:expect.objectContaining({action:'append',text:'hello'})});
 });
 
 it('routes a private /ask reply only to the paired read path', async()=>{

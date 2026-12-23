@@ -26,7 +26,7 @@ export type RecordItem = {id:string;revision:string;channel:string;date:string;s
 export type Dossier = {project:string;people:Named[];accounts:Named[];stages:Named[];items:RecordItem[];work?:Work;
   entries:{id:string;kind:string;day:string;description:string;amount:string}[]};
 export const labels:Record<string,string> = {
-  synopsis:'خلاصهٔ سند',temporary:'ثبت موقت',
+  synopsis:'خلاصهٔ سند',temporary:'ثبت موقت',payee_name:'در وجه',
   block:'بلوک',floor:'طبقه',unit:'واحد',material:'مصالح',measure:'واحد اندازه‌گیری',quantity:'مقدار',
   payment:'پرداخت',receipt:'دریافت',transfer:'انتقال',work_log:'کارکرد',daily_note:'یادداشت',document:'سند',cheque:'چک',stage_progress:'پیشرفت',
   amount_rial:'مبلغ به ریال',wage_rial:'دستمزد هر نفر به ریال',headcount:'تعداد',account_id:'حساب',person_id:'شخص',crew_person_id:'کارگر یا گروه',
@@ -42,7 +42,7 @@ export function sourceText(i:RecordItem,includeVoice=true) {
 }
 export function summary(c:Card,d:Dossier) {
   const refs=[...d.people,...d.accounts,...d.stages];
-  return [labels[c.kind],...Object.entries(c.fields).filter(([k,v])=>!['media_ids','attachments','temporary'].includes(k)&&v!=null).map(([k,v])=>
+  return [labels[c.kind],...Object.entries(c.fields).filter(([k,v])=>!['media_ids','attachments','temporary','draft_target'].includes(k)&&v!=null).map(([k,v])=>
     (labels[k]||k)+' '+(refs.find(x=>x.id===v)?.name??(typeof v==='boolean'?(v?'بله':'خیر'):String(v)))),
     ...Object.values(c.guess_reason).map(x=>'نیاز به بررسی • '+x)].join(' · ');
 }
@@ -91,7 +91,7 @@ export async function handleDossier(text:string,call:(body:object)=>Promise<Doss
       lines.push(d.people.find(p=>p.id.startsWith(id))?.name||'پرونده',...d.entries.map(entryLine));
     }
     for(const i of d.items){
-      lines.push(new Date(i.date).toLocaleDateString('fa-IR',{timeZone:'Asia/Tehran'})+' · '+labels[i.status],sourceText(i),
+      lines.push(new Date(i.date).toLocaleDateString('fa-IR',{timeZone:'Asia/Tehran'})+' · '+labels[i.status]+(cmd==='/queue'?' · '+i.id.slice(0,8):''),sourceText(i),
         ...i.files.map(f=>'/original '+f.id),...i.cards.map((c,n)=>(n+1)+') '+summary(c,d)));
       if(i.status==='ready'){
         const key=i.id.slice(0,8)+' '+i.revision;

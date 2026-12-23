@@ -159,18 +159,19 @@ function CardFields({ card, f, set, errors }: { card: DraftCard; f: Fields; set:
           )}</Field>
           {money('amount_rial', 'مبلغ')}
           {dd('person_id', f.direction === 'received' ? 'از' : 'در وجه', o.people)}
+          {f.direction === 'received' && text('payee_name','در وجه چه کسی؟')}
           {date('due_date', 'سررسید')}
           {dd('account_id', f.direction === 'received' ? 'واریز به حساب (اختیاری)' : 'از حساب', o.accounts)}
           {text('bank', 'بانک')}
           {text('sayad_no', 'شمارهٔ صیادی')}
           {f.direction !== 'received' && (
-            <Field label="بابت" guess={g('settles')}>{(id) => (
+            <Field label="نوع پرداخت" guess={g('settles')}>{(id) => (
               <Dropdown labelledBy={id} warn={!!g('settles')} value={f.settles ? 'settle' : 'cost'} onChange={(v) => set('settles', v === 'settle')}
                 options={[{ value: 'cost', label: 'خرج تازه', hint: 'وقتی پاس شد خرج مرحله می‌شود' }, { value: 'settle', label: 'تسویهٔ بدهی قبلی', hint: 'فقط طلب طرف کم می‌شود' }]} />
             )}</Field>
           )}
           {f.direction !== 'received' && !f.settles && dd('stage_id', 'مرحله', o.stages)}
-          {text('description', 'شرح', 2)}
+          {text('description', 'بابت چه موضوعی؟', 2)}
         </div>
       );
     case 'document':

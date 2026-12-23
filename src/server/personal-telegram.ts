@@ -5,11 +5,13 @@ import { commands, handleDossier, type Dossier } from '../lib/dossier';
 import { toLatinDigits } from '../lib/money';
 import { digest, type PersonalBot } from './personal-bots';
 import { safeType } from './pipeline';
-import {reviewUpdate} from './private-review';
+import {reviewUpdate,deleteButton} from './private-review';
+import {topic,topicButton} from './telegram-topic';
 
 // The worker never trusts an identity from the message body. Every command is also
 // checked in SQL against the current binding and active project membership.
 export async function personalUpdate(db:SupabaseClient,b:PersonalBot,api:BotApi,update:TgUpdate) {
+  if(await topicButton(db,b,api,update))return;
   if(!/^\/ask(?:@\w+)?(?:\s|$)/i.test(update.message?.text?.trim()||'')&&await reviewUpdate(db,b,api,update))return;
   const m=update.message;
   if(!m?.from || m.chat.type!=='private' || m.chat.id!==m.from.id || m.chat.id<1)return;
@@ -31,11 +33,12 @@ export async function personalUpdate(db:SupabaseClient,b:PersonalBot,api:BotApi,
       return send('پیوند اتصال معتبر نیست یا منقضی شده است.');
     }
     b.chat_id=chat;
-    return send('ربات به پروژه وصل شد. ویس، تصویر یا متن بفرستید.\n'+commands);
+    return send('ربات به پروژه وصل شد. ویس، عکس، فایل PDF یا متن بفرستید. ثبت مالی پس از تأیید شما انجام می‌شود.\n'+commands);
   }
   if(b.chat_id!==chat)return;
   if(body.startsWith('/')){
-    if(/^\/start(?:\s|$)|^\/help$/.test(body))return send(commands);
+    if(body==='/pending')return topic(db,b,api,{action:'status'});
+    if(/^\/start(?:\s|$)|^\/help$/.test(body))return send(commands+'\n/pending ادامه یا حذف موضوع باز');
     try {
       const original=/^\/original ([a-f0-9-]{36})$/.exec(body);
       if(original&&api.document){
@@ -48,7 +51,17 @@ export async function personalUpdate(db:SupabaseClient,b:PersonalBot,api:BotApi,
         return;
       }
       if(!/^\/(people|queue|file|confirm|reject|accounts|report|find|ask)(?:\s|$)/.test(body))return send(commands);
-      return await handleDossier(toLatinDigits(body),req=>action<Dossier>(req),send);
+      const buttons:ReturnType<typeof deleteButton>[][]=[];
+      await handleDossier(toLatinDigits(body),async req=>{
+        const d=await action<Dossier>(req);
+        if(/^\/queue(?:\s|$)/.test(body)){
+          for(const i of d.items)if(['ready','failed'].includes(i.status))
+            buttons.push([deleteButton(i,'حذف پیش‌نویس '+i.id.slice(0,8))]);
+        }
+        return d;
+      },send);
+      if(buttons.length)await api.send(chat,'کد پیش‌نویس را با فهرست بالا تطبیق دهید.',{inline_keyboard:buttons});
+      return;
     } catch {
       return send('درخواست انجام نشد یا نتیجه مشخص نیست. پیش از تکرار، /queue را بررسی کنید.');
     }
@@ -58,16 +71,18 @@ export async function personalUpdate(db:SupabaseClient,b:PersonalBot,api:BotApi,
   if(incoming.some(f=>(f.size??0)>BOT_FILE_MAX))return send(MSG.tooBig);
   const files=[];
   for(const [index,f] of incoming.entries()){
+    const t=safeType(f);
+    const tooLarge='حجم تصویر بیشتر از ۱۵ مگابایت است. تصویر کوچک‌تری بفرستید.';
+    if(t.kind==='image'&&(f.size??0)>15*1024*1024)return send(tooLarge);
     const bytes=await api.download(f.fileId);
     if(bytes.byteLength>BOT_FILE_MAX)return send(MSG.tooBig);
-    const t=safeType(f);
+    if(t.kind==='image'&&bytes.byteLength>15*1024*1024)return send(tooLarge);
     const hash=digest(bytes);
     const path:string=`${b.ledger_id}/inbox/${b.revision}-${m.message_id}-${index}-${hash}.${t.ext}`;
     const {error}=await db.storage.from('archive').upload(path,bytes,{contentType:t.mime,upsert:false});
     if(error&&!/exists|duplicate/i.test(error.message))throw Error('Archive upload failed');
     files.push({path,hash,size:bytes.byteLength,mime:t.mime,kind:t.kind,caption:f.caption,durationMs:f.durationMs});
   }
-  const result=await action<{duplicate?:boolean}>({action:'intake',message:String(m.message_id),text:body,
+  await topic(db,b,api,{action:'append',message:String(m.message_id),text:body,
     sentAt:m.date?new Date(m.date*1000).toISOString():undefined,files});
-  if(!result.duplicate)await api.send(chat,'پیام در صف پردازش است. نتیجه را همین‌جا می‌بینید.',undefined,m.message_id);
 }

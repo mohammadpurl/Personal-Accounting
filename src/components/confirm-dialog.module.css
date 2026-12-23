@@ -1,0 +1,24 @@
+.prompt{
+  margin:auto;width:min(404px,calc(100vw - 32px));max-height:calc(100dvh - 32px);
+  padding:22px;-webkit-tap-highlight-color:transparent;border:1px solid var(--glass-border);border-radius:22px;
+  background:var(--sheet-solid);color:var(--fg);font:inherit;box-shadow:0 24px 80px #001f2240;
+}
+.prompt::backdrop{background:rgb(3 23 24 / 42%);backdrop-filter:blur(5px)}
+.heading,.actions{display:flex;align-items:center;gap:12px}
+.heading span,.heading button{display:grid;place-items:center;width:42px;height:42px;border-radius:14px}
+.heading span{background:var(--accent-soft);color:var(--accent-text)}
+.heading h2{font-size:17px;font-weight:800;margin:0}
+.prompt button{cursor:pointer;font:inherit;color:var(--fg);border:none;background:none}
+.heading button{margin-inline-start:auto;color:var(--muted)}
+.prompt p{margin:14px 0 22px;line-height:2;color:var(--muted);font-size:14px}
+.actions{gap:10px}
+.actions button{flex:1;min-height:46px;padding:8px;border:1px solid var(--field-border);border-radius:13px;font-size:14px;font-weight:700}
+.actions button:first-child{background:var(--accent);color:var(--accent-ink);border-color:transparent;box-shadow:var(--action-shadow)}
+.heading button:hover,.actions button:last-child:hover{background:var(--glass-soft)}
+.prompt[data-action=remove] .actions button:last-child,.prompt[data-action=remove] .heading span{background:var(--neg-soft);color:var(--neg)}
+.prompt button:focus-visible{outline:2px solid var(--accent-text);outline-offset:3px}
+@media(max-width:360px){.prompt{padding:16px}.actions{align-items:stretch;flex-direction:column}.heading{gap:6px}}
+@media(prefers-reduced-motion:no-preference){
+  .prompt[open]{animation:appear .18s ease-out}
+  @keyframes appear{from{opacity:0;transform:translateY(8px) scale(.98)}}
+}

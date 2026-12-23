@@ -9,6 +9,7 @@ const schema=z.object({
 });
 const send=(body:object,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store'}});
 const fail=(error:string,status=400)=>send({error},status);
+const columns='username,ledger_id,chat_id,updated_at';
 const describe=(row:PersonalBot|null)=>row && ({
   username:row.username,ledger:row.ledger_id,linked:!!row.chat_id,updatedAt:row.updated_at,
 });
@@ -47,7 +48,7 @@ async function handle(req: Request) {
     const {error}=await db.from('personal_bots').delete().eq('user_id',user.id);
     return error ? unavailable() : send({bot:null,configured:!!key});
   }
-  const {data:row,error:readError}=await db.from('personal_bots').select('*').eq('user_id',user.id).maybeSingle<PersonalBot>();
+  const {data:row,error:readError}=await db.from('personal_bots').select(req.method==='PATCH'?columns+',user_id,revision,bot_id,credential':columns).eq('user_id',user.id).maybeSingle<PersonalBot>();
   if(readError)return unavailable();
   if(req.method==='GET')return send({bot:describe(row),configured:!!key});
   if(!key)return fail('کلید رمزنگاری ربات روی سرور تنظیم نشده است.',503);
@@ -60,7 +61,7 @@ async function handle(req: Request) {
     if(!row||row.chat_id)return conflict();
     const credential=seal(openBot(row,key),key,{...row,revision});
     const {data,error}=await db.from('personal_bots').update({...fields,credential})
-      .eq('user_id',user.id).eq('revision',row.revision).is('chat_id',null).select().maybeSingle<PersonalBot>();
+      .eq('user_id',user.id).eq('revision',row.revision).is('chat_id',null).select(columns).maybeSingle<PersonalBot>();
     if(error)return unavailable();
     return data ? reply(data) : conflict();
   }
@@ -68,8 +69,6 @@ async function handle(req: Request) {
   const parsed=schema.safeParse(await readCredentials(req));
   if(!parsed.success)return fail('توکن کامل BotFather و پروژهٔ مقصد را بررسی کنید.');
   const {token,ledger}=parsed.data;
-  if(process.env.TELEGRAM_BOT_TOKEN?.split(':')[0]===token.split(':')[0])
-    return fail('ربات عمومی برنامه قابل استفاده به عنوان ربات شخصی نیست.',409);
   const {data:member,error:memberError}=await db.from('memberships').select('ledger_id')
     .eq('user_id',user.id).eq('ledger_id',ledger).eq('role','owner').maybeSingle();
   if(memberError)return unavailable();
@@ -82,7 +81,7 @@ async function handle(req: Request) {
   const binding={user_id:user.id,ledger_id:ledger,bot_id:info.bot_id,revision};
   const {data,error:saveError}=await db.from('personal_bots').insert({
     ...binding,...fields,username:info.username,credential:seal(token,key,binding),
-  }).select().single<PersonalBot>();
+  }).select(columns).single<PersonalBot>();
   if(saveError?.code==='23505')return fail('این ربات یا حساب قبلاً متصل شده است.',409);
   return saveError||!data ? unavailable() : reply(data);
 }

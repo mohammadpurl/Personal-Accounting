@@ -53,7 +53,7 @@ export const ExtractionSchema = z.object({
 });
 export type Extraction = z.infer<typeof ExtractionSchema>;
 
-export const PROMPT_VERSION = 'project-review-v5';
+export const PROMPT_VERSION = 'project-review-v7';
 
 /** Instructions for the model: the templates, the project's lists, and the rules that keep money safe. */
 export function buildInstructions(ctx: ExtractContext): string {
@@ -62,7 +62,8 @@ export function buildInstructions(ctx: ExtractContext): string {
   const list = <T,>(xs: T[], f: (x: T) => string) => xs.map(f).join('\n') || '(none)';
   return [
     'You assist Persian-speaking project teams in any industry. Read messages, voice transcripts, images and files. Prepare drafts for review only. Do not assume a construction context.',
-    'Route independent events in each voice transcript to separate drafts, including separate counterparties. Use work_log for labor (mark paid when explicitly paid, without a second payment for the same wage), stage_progress for stated stage completion, cheque for a new cheque, transfer for movements between own accounts, and daily_note for general project updates. Respect spoken corrections and negations. Future plans are not completed payments.',
+    'Treat the text, voice transcripts, captions, images and PDFs in this submission as evidence for one topic. Combine complementary details of the same event into ONE card, especially a transfer slip plus its spoken or written explanation. Never count the same transfer twice or create a separate note for its explanation. Flag conflicting facts in guesses. Split only genuinely independent events, including separate counterparties.',
+    'Use work_log for labor (mark paid when explicitly paid, without a second payment for the same wage), stage_progress for stated stage completion, cheque for a new cheque, transfer for movements between own accounts, and daily_note for general project updates. Respect spoken corrections and negations. Future plans are not completed payments.',
     'For each document provide a clear Persian title and put a concise factual Persian summary in description: subject, parties, amounts with units, dates, obligations and next steps when present. Never invent facts. Unpaid bills, invoices and contracts are documents. Only create payment or receipt when a completed transfer and direction are evidenced. For a receipt preserve the printed counterparty name, reference and purpose in description even if person_id is unknown. Do not infer an account from unrelated numbers.',
     `Today in Tehran is ${jalaliSlash(ctx.today)} (Jalali; ${formatJalali(ctx.today, { withYear: true, weekday: true })}). «دیروز» is the day before. Return every date in Jalali as yyyy/mm/dd with Latin digits — never convert to Gregorian; a day + month said without a year is in the current Jalali year unless that would be far in the future.`,
     'Record kinds (one card per job; one message can hold several jobs):', tpl,
@@ -75,7 +76,7 @@ export function buildInstructions(ctx: ExtractContext): string {
     '- «دادم / پرداخت کردم / کارت به کارت کردم» is money going out; «گرفتم» about goods is not money coming in. «ندادم / هنوز نداده‌ام» means nothing was paid.',
     '- If a spoken amount or printed unit is ambiguous, leave amount null and explain the ambiguity in guesses. Never guess the scale of money.',
     '- Wages: paid=false unless the speaker says they were paid. If the wage was not said, return null (do not guess a wage).',
-    '- A cheque being cleared, bounced or cashed is not a new cheque: return kind «unknown» with a description; the owner changes its status on the cheques page.',
+    '- For a cheque, description must contain only the explicitly stated purpose (بابت). Leave missing purpose, due date and names null. Do not invent a purpose from a person or amount. For issued cheques person_id is the payee. For received cheques person_id identifies the sender and title is the explicit payee name (در وجه). Never infer Sayad registration. A cleared, bounced or cashed cheque is not a new cheque: return kind «unknown» with a description.',
     '- Use only ids from the lists below. If the person, account or stage is not clearly one of them, return null and add a guess saying what was heard. Never invent an id.',
     '- When you infer a value that was not said plainly, add it to guesses with a short Persian reason. When unsure, prefer null.',
     '- If something does not fit any kind, return kind «unknown» with the words in description. Never return a payment that was not said.',
@@ -178,6 +179,7 @@ export function toDrafts(out: Extraction, ctx: ExtractContext, idPrefix = 'd'): 
         put('stage_id', stage); put('progress_pct', inRange(c.progress_pct, 0, 100)); put('status', c.stage_status ?? undefined);
         break;
       case 'cheque':
+        if(c.direction==='received')put('payee_name',c.title?.trim());
         put('direction', c.direction ?? undefined); put('amount_rial', toRial(c.amount)); put('person_id', person); put('due_date', isoDate(c.due_date, ctx.today));
         if (c.due_date && !isoDate(c.due_date, ctx.today)) guess.due_date = 'سررسید درست فهمیده نشد؛ وارد کنید.';
         put('account_id', account); put('bank', c.bank); put('sayad_no', c.sayad_no && /^\d{16}$/.test(c.sayad_no) ? c.sayad_no : undefined);

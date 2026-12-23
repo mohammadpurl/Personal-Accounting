@@ -12,6 +12,7 @@ it('isolates the Telegram owner, consumes a pairing link once, and routes privat
       expect((await db.query("select name from stages where ledger_id=$1 order by ord",[general.id])).rows)
         .toEqual([{name:'Brief'},{name:'Delivery'}]);
       await expect(db.query('select credential from personal_bots')).rejects.toThrow(/permission/);
+      await expect(db.query('select * from claim_telegram_poll()')).rejects.toThrow(/permission/);
       await expect(db.query("select personal_bot_action($1,'42','{}')",[rev])).rejects.toThrow(/permission/);
       return (await one<{id:string}>(db,"select create_project(create_workspace('test'),'A') id")).id;
     });
@@ -20,6 +21,11 @@ it('isolates the Telegram owner, consumes a pairing link once, and routes privat
       const call=(chat:string,action:string,data={})=>one<{v:{duplicate?:boolean;project?:string}}>(db,'select personal_bot_action($1,$2,$3) v',[rev,chat,JSON.stringify({action,...data})]);
       await expect(add(other)).rejects.toThrow(/owner/);
       await add(owner);
+      const lease=await one(db,'select poll_lease from claim_telegram_poll()');
+      expect(lease.poll_lease).toBeTruthy();
+      expect((await db.query('select * from claim_telegram_poll()')).rows).toHaveLength(0);
+      await db.query("update personal_bots set poll_until=now()-interval '1 second'");
+      expect((await one(db,'select poll_lease from claim_telegram_poll()')).poll_lease).not.toBe(lease.poll_lease);
       await expect(call('42','pair',{hash:'wrong'})).rejects.toThrow(/pairing/);
       await call('42','pair',{hash:'hash'});
       await expect(call('77','pair',{hash:'hash'})).rejects.toThrow(/pairing/);

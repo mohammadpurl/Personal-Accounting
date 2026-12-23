@@ -3,6 +3,7 @@ import type {BotApi,TgUpdate} from '../lib/bots/tgapi';
 import {summary,type Dossier} from '../lib/dossier';
 import {destination,approvable,moneyText,parseCorrection,preview} from '../lib/review-text';
 import type {PersonalBot} from './personal-bots';
+import {chequeQuestions,chequeText,parseChequeReply} from '../lib/cheque';
 
 type Review=Dossier & {message:string;spoken:boolean};
 function review(db:SupabaseClient,b:PersonalBot){
@@ -25,11 +26,23 @@ function personButtons(i:Review['items'][number],d:Review,key:string){
   rows.push([{text:'شخص جدید: '+heard.slice(0,40),callback_data:'new:'+key}]);
   return rows;
 }
+export function deleteButton(i:{id:string;revision:string},text='حذف پیش‌نویس'){
+  return {text,callback_data:'remove:'+i.id+':'+i.revision};
+}
+async function askCheque(api:BotApi,chat:string,d:Review){
+  const i=d.items[0],template=chequeText(i.cards[0],d);
+  await api.send(chat,template,template.length<=256?{inline_keyboard:[[{text:'کپی فرم چک',copy_text:{text:template}}]]}:undefined,d.message);
+  await api.send(chat,'اصلاح پیش‌نویس چک\nفرم بالا را کپی و در پاسخ به همین پیام کامل کنید. نوع را صادره یا دریافتی بنویسید. «از شخص» فقط برای چک دریافتی است. سررسید شمسی مانند ۱۴۰۵/۱۲/۱۵ است. نام‌ها در /people و /accounts هستند.\nchequeReply:'+i.id+':'+i.revision,
+    {force_reply:true,input_field_placeholder:'فرم چک را اینجا کامل کنید'});
+}
 async function show(api:BotApi,chat:string,d:Review){
   const i=d.items[0], key=i.id+':'+i.revision;
   const text=preview(i,d);
   const edit=moneyText(i,d);
   const buttons=[];
+  const cheque=i.cards.length===1&&i.cards[0].kind==='cheque';
+  const missing=cheque?chequeQuestions(i.cards[0],d):[];
+  if(cheque)buttons.push({text:'تکمیل یا اصلاح چک',callback_data:'cheque:'+key});
   if(edit){
     if(edit.length<=256)buttons.push({text:'کپی متن',copy_text:{text:edit}});
     buttons.push({text:'اصلاح',callback_data:'edit:'+key});
@@ -48,9 +61,10 @@ async function show(api:BotApi,chat:string,d:Review){
   }
   if(warnings)await api.send(chat,warnings,undefined,d.message);
   if(!edit||edit.length>3500)await chunks(api,chat,text||'متن قابل تشخیص نبود.',d.message);
-  const hint=actions.length===1?'برای تکمیل مشخصات یا بررسی چند ردیف، در داشبورد به پیام‌ها بروید.':destination(i.cards[0])==='project'?'مقصد ثبت، خود پروژه است.':'پس از بررسی تأیید کنید.';
+  const hint=missing.length?missing.join('\n'):actions.length===1?'برای تکمیل مشخصات یا بررسی چند ردیف، در داشبورد به پیام‌ها بروید.':cheque?'در وجه، سررسید و بابت را کنترل کنید. شماره، تصویر و وضعیت ثبت صیاد را بعداً در پنل تکمیل کنید.':destination(i.cards[0])==='project'?'مقصد ثبت، خود پروژه است.':'پس از بررسی تأیید کنید.';
   await api.send(chat,d.project+' · در انتظار تأیید\n'+hint+(edit&&edit.length<=3500?'\n\n'+edit:''),
-    {inline_keyboard:[...who,...(buttons.length?[buttons,actions]:[actions])]},d.message);
+    {inline_keyboard:[...who,...(buttons.length?[buttons,actions]:[actions]),[deleteButton(i)]]},d.message);
+  if(missing.length&&!askWho)await askCheque(api,chat,d);
 }
 export async function deliverReview(db:SupabaseClient,b:PersonalBot,api:BotApi){
   if(!b.chat_id)return;
@@ -61,7 +75,7 @@ export async function deliverReview(db:SupabaseClient,b:PersonalBot,api:BotApi){
     for(const f of i.files)if(f.transcript)await chunks(api,b.chat_id,'متن ویس\n'+f.transcript,d.message);
     if(i.files.some(f=>f.transcript))await call('spoken',{id:i.id});
   }
-  if(i.status==='failed')await api.send(b.chat_id,'پردازش ناموفق بود. اصل پیام در داشبورد محفوظ است.',undefined,d.message);
+  if(i.status==='failed')await api.send(b.chat_id,'پردازش ناموفق بود. اصل پیام در داشبورد محفوظ است.',{inline_keyboard:[[deleteButton(i,'حذف از صف بررسی')]]},d.message);
   else if(i.status==='ready')await show(api,b.chat_id,d);
   else return;
   await call('sent',{id:i.id});
@@ -73,8 +87,22 @@ export async function reviewUpdate(db:SupabaseClient,b:PersonalBot,api:BotApi,u:
   if(!cb&&(String(reply?.from?.id)!==b.bot_id||!reply?.text?.startsWith('اصلاح پیش‌نویس')))return false;
   if(cb)await api.answer?.(cb.id).catch(()=>undefined);
   const token=cb?.data||reply?.text?.split('\n').at(-1)||'';
-  const match=/^(edit|hold|approve|correct|pick|new):([a-f0-9-]{36}):([a-f0-9]{12})(?::([a-f0-9]{8}))?$/.exec(token);
-  if(!match||!!cb===(match[1]==='correct')||(match[1]==='pick')!==!!match[4])return true;
+  const remove=/^(remove|erase|keep):([a-f0-9-]{36}):([a-f0-9]{12})$/.exec(token);
+  if(cb&&remove){
+    if(String(m.from?.id)!==b.bot_id)return true;
+    const [,op,id,revision]=remove;
+    if(op==='remove'){
+      await api.send(chat,'پیش‌نویس '+id.slice(0,8)+' با همهٔ ردیف‌ها از بررسی حذف شود؟ فایل‌های بایگانی‌شده باقی می‌مانند.',
+        {inline_keyboard:[[{text:'تأیید حذف',callback_data:'erase:'+id+':'+revision},{text:'انصراف',callback_data:'keep:'+id+':'+revision}]]});
+    }else if(op==='keep')await api.send(chat,'تغییری انجام نشد.');
+    else{
+      const {error}=await db.rpc('telegram_topic',{p_revision:b.revision,p_chat:chat,p_request:{action:'reject',id,revision}});
+      await api.send(chat,error?'وضعیت پیش‌نویس تغییر کرده است. /queue را بررسی کنید.':'پیش‌نویس از صف بررسی حذف شد. ثبت مالی انجام نشد.');
+    }
+    return true;
+  }
+  const match=/^(edit|hold|approve|correct|pick|new|cheque|chequeReply):([a-f0-9-]{36}):([a-f0-9]{12})(?::([a-f0-9]{8}))?$/.exec(token);
+  if(!match||!!cb===['correct','chequeReply'].includes(match[1])||(match[1]==='pick')!==!!match[4])return true;
   const [,op,id,revision,prefix]=match,key={id,revision},call=review(db,b);
   try{
     if(op==='pick'||op==='new'){
@@ -86,15 +114,27 @@ export async function reviewUpdate(db:SupabaseClient,b:PersonalBot,api:BotApi,u:
       return true;
     }
     if(op==='hold'){
-      await call('hold',key);
-      await api.send(chat,'ثبت موقت شد. این پیام در داشبورد منتظر تأیید است و ثبت مالی نشده است.');
+      const held=await call('hold',key);
+      await api.send(chat,'ثبت موقت شد. این پیام در داشبورد منتظر تأیید است و ثبت مالی نشده است.',
+        {inline_keyboard:[[deleteButton(held.items[0])]]});
       return true;
     }
     const d=await call('view',key),i=d.items[0];
+    if(op==='cheque'||op==='chequeReply'){
+      if(i.cards.length!==1||i.cards[0].kind!=='cheque')throw Error();
+      if(op==='cheque'){await askCheque(api,chat,d);return true}
+      let fields;
+      try{fields=parseChequeReply(m.text||'',d)}catch(e){
+        await api.send(chat,e instanceof Error?e.message:'فرم چک را بررسی کنید.');
+        await askCheque(api,chat,d);return true;
+      }
+      await show(api,chat,await call('cheque',{...key,fields}));
+      return true;
+    }
     if(op==='approve'){
       if(!approvable(i,d))throw Error();
       await call('approve',{...key,people:i.cards.map(destination)});
-      await api.send(chat,moneyText(i,d)?'در پروندهٔ شخص و حسابداری ثبت شد.':'در پرونده ثبت شد.',undefined,d.message);
+      await api.send(chat,i.cards[0].kind==='cheque'?'چک ثبت اولیه شد. در پنل «چک‌ها» شماره، تصویر و وضعیت ثبت در صیاد را تکمیل کنید.':moneyText(i,d)?'در پروندهٔ شخص و حسابداری ثبت شد.':'در پرونده ثبت شد.',undefined,d.message);
     }else{
       const template=moneyText(i,d);
       if(!template)throw Error();

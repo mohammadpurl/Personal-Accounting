@@ -22,6 +22,10 @@ const tag=[width,height,mobile?'mobile':'desktop',theme].join('-');
 const capture=async label=>{
   if(shots)await p.screenshot({path:join(shots,tag+'-'+label+'.png')});
 };
+async function pickValue(button,value){
+  await tap(button);
+  await tap(p.locator('[role=option][data-value="'+value+'"]:visible'));
+}
 async function measure(label,scope='.main'){
   await p.evaluate(()=>document.fonts.ready);
   const bad=await p.evaluate(selector=>{
@@ -49,13 +53,56 @@ await p.goto(origin);
 await p.locator('#account-email').waitFor();
 await measure('login','body');
 await capture('login');
+const scheme=()=>p.evaluate(()=>getComputedStyle(document.documentElement).colorScheme);
+assert.equal(await scheme(),theme);
+assert.equal(await p.locator('html').getAttribute('data-hue'),'green');
+if(width===390||width===961){
+  const night=p.getByRole('switch',{name:'حالت شب'});
+  await tap(night);
+  const next=theme==='light'?'dark':'light';
+  assert.equal(await scheme(),next);
+  await p.reload();
+  await night.waitFor();
+  assert.equal(await scheme(),next);
+  assert.equal(await night.getAttribute('aria-checked'),String(next==='dark'));
+  await tap(night);
+  assert.equal(await scheme(),theme);
+}
 await p.addInitScript(([h,s])=>localStorage.setItem('sb-'+h.split('.')[0]+'-auth-token',JSON.stringify(s)),[host,session]);
 let audio;
 let approved;
+let dashboard=true;
+let personAttempts=0;
+const banks=[{id,kind:'bank',ownership:'person',name:'بانک اول'}],books=[],issued=[];
+const newPerson={id:crypto.randomUUID(),name:'رضا محمدی',kind:'worker',role:'بنا'};
+let failPage=false;
+let countFailed=width===390;
 let reportAttempt=0,slow=false,finishSlow;
 let scenario=width===390?'missing':width===1600?'project':'clear';
 await p.route('https://'+host+'/**',async r=>{
 const path=new URL(r.request().url()).pathname.split('/').pop();
+if(path==='accounts'||path==='cheque_books'||path==='cheques'){
+  const rows=path==='accounts'?banks:path==='cheques'?issued:books;
+  if(r.request().method()==='POST'){
+    const row={id:crypto.randomUUID(),...r.request().postDataJSON()};
+    if(path==='cheques')Object.assign(row,{payee_name:row.payee_name||newPerson.name,status:'pending'});
+    rows.push(row);
+    return r.fulfill({json:row});
+  }
+  return r.fulfill({json:rows});
+}
+if(path==='bank_suggestion')return r.fulfill({json:banks[2]&&r.request().postDataJSON().p_account===banks[2].id?[{suggested_iban:'IR123456789012345678901234'}]:[]});
+if(path==='bank_receipts')return r.fulfill({json:r.request().postDataJSON().p_account===banks[1]?.id?
+  [{file_id:id,received:'2026-12-22',confirmed:true}]:[]});
+if(path==='dossier'&&r.request().postDataJSON()?.p_request?.action==='add'){
+  const {p_request}=r.request().postDataJSON();
+  assert.deepEqual(p_request,{action:'add',name:newPerson.name,kind:newPerson.kind,role:newPerson.role});
+  if(++personAttempts===1)return r.fulfill({status:400,json:{message:'test'}});
+  return r.fulfill({json:{id:newPerson.id}});
+}
+if(path==='dossier'&&personAttempts===2&&['history','queue','people'].includes(r.request().postDataJSON()?.p_request?.action)){
+  return r.fulfill({json:{project:name,people:[{id,name},newPerson],items:[],entries:[],accounts:banks,stages:[]}});
+}
 if(path==='dossier'&&r.request().postDataJSON()?.p_request?.action==='report'&&!r.request().postDataJSON().p_request.topic)
   return r.fulfill({json:{project:name,people:[{id,name}],work:{progress:[],balances:[],tasks:[],due:[],stock:[]}}});
 if(path==='dossier'&&r.request().postDataJSON()?.p_request?.topic){
@@ -76,42 +123,159 @@ if(path==='dossier'&&r.request().postDataJSON()?.p_request?.action==='confirm'){
   scenario='held';
   return r.fulfill({json:{ok:true}});
 }
+if(path==='inbox_items'&&countFailed)return r.fulfill({status:400,json:{message:'fixture'}});
+if(path==='account_balances'&&width===320)return r.fulfill({json:[]});
 const data={ledgers:[{id,name},{id:'other',name:'پروژه دوم'}],account_balances:[{balance_rial:'880000'}],transactions:[{id,amount_rial:'10000',occurred_on:'2026-11-02',description:'TX_CHECK'}],project_work:{tasks:[],progress:[],balances:[],stock:[],due:[]},inbox_items:[],user,
 dossier:{project:name,people:[{id,name}],accounts:[{id,name}],stages:[],entries:[],items:[{id,revision:'a',date:new Date().toISOString(),channel:'telegram',status:'ready',files:[{id,kind:'voice',transcript:'نمونه متن ویس '.repeat(40)}],cards:[scenario==='project'?{id,kind:'daily_note',fields:{body:'جلسه در دفتر پروژه'},guess_reason:{}}:{id,kind:'payment',fields:{amount_rial:'450000',account_id:id,person_id:scenario==='missing'?undefined:id,occurred_on:'2026-12-01',temporary:scenario==='held'},guess_reason:{}}]}]}}[path];
+if(dashboard&&path==='project_work'){
+  data.balances=[{person:id,amount:'2500000'}];
+  data.tasks=[{id,person:id,title:'بازدید کارگاه',due:'2026-10-10',late:true,done:false}];
+}
+if(dashboard&&path==='dossier'&&r.request().postDataJSON()?.p_request?.action==='queue'){
+  const first=data.items[0];
+  const offset=r.request().postDataJSON().p_request.offset||0;
+  if(offset===20&&failPage){failPage=false;return r.fulfill({status:400,json:{message:'fixture'}})}
+  const items=Array.from({length:width===961?20:23},(_,i)=>i===0?first:{...first,id:'fixture-'+i,files:[],
+    cards:[{id,kind:i%2?'cheque':'receipt',fields:{amount_rial:String(250000*i),description:'شرح آزمایشی '+i},guess_reason:{}}]});
+  const {term,filter,preview}=r.request().postDataJSON().p_request;
+  const needle=term?.replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
+  data.items=items.filter(item=>(!filter||filter===item.status)&&(!needle||JSON.stringify(item).includes(needle))).slice(offset,offset+(preview?5:20));
+}
 await r.fulfill({json:data||[],headers:{'content-range':'0-0/23','access-control-expose-headers':'Content-Range'}})
 });
 await p.route('**/api/telegram-bot',r=>r.fulfill({json:{bot:null,configured:true}}));
 
 await p.reload();
 await p.getByText('TX_CHECK',{exact:false}).first().waitFor();
+if(width===390){
+  await p.getByText(/تعداد پیام‌های منتظر تأیید دریافت نشد/).waitFor();
+  countFailed=false;
+  await tap(p.locator('.dashboard-error button'));
+  await p.locator('.summary-strip button').nth(1).getByText(/۲۳/).waitFor();
+}
+if(width===320)await p.getByRole('button',{name:'افزودن حساب',exact:true}).waitFor();
+const previews=p.locator('article button[aria-controls^=review-]');
+await previews.nth(4).waitFor();
+assert.equal(await previews.count(),5);
+await measure('review list');
+const cards=await p.locator('.home-columns > section').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().top));
+assert.equal(cards.length,3);
+const lane=await p.locator('.home-columns').boundingBox();
+const reviews=await previews.first().evaluate(n=>n.closest('section').getBoundingClientRect().toJSON());
+assert(Math.abs(reviews.width-lane.width)<1 && reviews.top>=lane.y+lane.height);
+if(lane.width>=900)assert(cards.every(top=>Math.abs(top-cards[0])<1));
+await previews.first().scrollIntoViewIfNeeded();
+await capture('reviews');
+if([390,961,1350,1600].includes(width)){
+  await tap(p.getByRole('button',{name:'نمایش همه',exact:true}));
+  await p.waitForURL('**/follow-ups');
+  if(width===1350)await p.reload();
+  await previews.nth(19).waitFor();
+  assert.equal(await p.locator('.home-columns').count(),0);
+}
+if([390,1350,1600].includes(width)){
+  const board=p.getByRole('region',{name:'وضعیت پیگیری‌ها'});
+  const choose=label=>tap(board.getByRole('button',{name:label,exact:true}));
+  await choose('مطالبات');
+  await board.getByText('طلب از پروژه',{exact:true}).waitFor();
+  await choose('همه پرونده‌ها');
+  await board.getByText('پرونده شخص',{exact:true}).waitFor();
+  await choose('واریزی‌ها');
+  await board.getByText('TX_CHECK').waitFor();
+  await choose('کارها');
+  await board.getByText('بازدید کارگاه').waitFor();
+  await choose('کارهای باز');
+  await board.getByRole('searchbox').fill('شرح آزمایشی ۲۲');
+  await previews.first().waitFor();
+  assert.equal(await previews.count(),1);
+  await board.getByRole('searchbox').fill('');
+  await previews.nth(4).waitFor();
+  await board.getByRole('searchbox').blur();
+  const tabs=p.getByRole('navigation',{name:'بخش‌های پیگیری'});
+  await tap(tabs.getByRole('button',{name:/پیام‌های ارسالی/}));
+  await choose('ناموفق');
+  await board.getByText('پیامی با این شرایط وجود ندارد.').waitFor();
+  await choose('منتظر تأیید');
+  await previews.nth(4).waitFor();
+  await tap(tabs.getByRole('button',{name:'گردش حساب'}));
+  await board.getByText('TX_CHECK').waitFor();
+  await choose('چک‌ها');
+  await board.getByText('موردی برای نمایش وجود ندارد.').waitFor();
+  await tap(tabs.getByRole('button',{name:'اولویت پیگیری'}));
+  await previews.nth(4).waitFor();
+  await tabs.evaluate(el=>el.scrollIntoView({block:'start'}));
+  await capture('tracking');
+  failPage=width===390;
+}
+if([390,961,1600].includes(width)){
+  await previews.nth(19).waitFor();
+  assert.equal(await previews.count(),20);
+  await tap(p.getByRole('button',{name:'بعدی',exact:true}));
+  if(width===390)await tap(p.getByRole('alert').getByRole('button',{name:'تلاش دوباره'}));
+  if(width===961){
+    await p.getByText('به آخر فهرست رسیدید.').waitFor();
+  }else{
+    await previews.nth(2).waitFor();
+    assert.equal(await previews.count(),3);
+    await tap(p.getByRole('button',{name:'قبلی',exact:true}));
+  }
+  await previews.nth(19).waitFor();
+}
+if([390,961,1350,1600].includes(width)){
+  await p.goBack();
+  await p.waitForURL(origin+'/');
+  if(width===1350){
+    await p.getByRole('button',{name:/وظایف باز/}).click();
+    await p.getByRole('button',{name:'کارها',exact:true,pressed:true}).waitFor();
+    await p.goBack();
+    await p.getByRole('button',{name:/منتظر تأیید.*پیام/}).click();
+    await p.getByRole('button',{name:'منتظر تأیید',exact:true,pressed:true}).waitFor();
+    await p.goBack();
+    await previews.nth(4).waitFor();
+    // Start the remaining dashboard tests without a cached route in the DOM.
+    await p.reload();
+  }
+  await previews.nth(4).waitFor();
+}
+await tap(previews.first());
 const confirm=p.getByRole('button',{name:'تأیید و ثبت',exact:true});
 const expected=scenario==='project'?'project':id;
 if(scenario==='missing'){
-  const person=p.getByLabel('برای چه کسی ثبت شود؟');
+  const person=p.locator('[data-choosing],label').filter({hasText:'برای چه کسی ثبت شود؟'}).locator('.dd-btn').first();
   await person.waitFor();
   assert.equal(await confirm.count(),0);
-  await person.selectOption(id);
+  await pickValue(person,id);
 }
 await confirm.waitFor();
 await measure('home');
 await capture('proposal');
+if([390,1350].includes(width)){
+  await tap(p.getByRole('button',{name:'حذف پیش‌نویس',exact:true}));
+  const removal=p.getByRole('alertdialog',{name:'حذف پیش‌نویس؟'});
+  await tap(removal.getByRole('button',{name:'انصراف'}));
+  await removal.waitFor({state:'detached'});
+}
 assert.equal(approved,undefined);
 await tap(confirm);
+await p.locator('#review-'+id).waitFor({state:'attached'});
+await tap(p.locator('button[aria-controls="review-'+id+'"]'));
 await p.getByRole('button',{name:'بررسی جزئیات'}).waitFor();
 assert.deepEqual(approved,{action:'confirm',id,revision:'a',people:[expected]});
 assert.equal(await confirm.count(),0);
 await tap(p.getByRole('button',{name:'بررسی جزئیات'}));
 await measure('edit proposal');
 await tap(p.locator('article').getByRole('button',{name:'بازگشت'}));
-assert((await p.locator('.skip-link').boundingBox()).y<0);
+assert((await p.locator('.skip-link:visible').boundingBox()).y<0);
 await tap(p.locator('.project-dd .dd-btn'));
 await p.locator('.project-dd [role=option]').first().waitFor();
 await measure('projects','.project-dd');
 await p.keyboard.press('Escape');
+await p.getByText('در مقصد انتخاب‌شده ثبت شد.',{exact:true}).waitFor();
 await capture('home');
+dashboard=false;
 await open();
-const box=await p.locator('#sidebar').boundingBox();
-const main=await p.locator('.topbar').boundingBox();
+const box=await p.locator('#sidebar:visible').boundingBox();
+const main=await p.locator('.topbar:visible').boundingBox();
 assert(Math.abs(box.x+box.width-width)<1,'sidebar not flush right');
 assert(width<=960||Math.abs(box.x-main.x-main.width-16)<1,'unexpected gap');
 assert(width>960||box.width<=width,'drawer too wide');
@@ -124,9 +288,9 @@ if(width>960){
 }else{
   await tap(p.locator('.drawer-close'));await p.waitForTimeout(400);await open();
 }
-for(const [title,selector] of [['ربات‌ها','#telegram-token'],['پیام‌ها','article'],['اشخاص',null],['حساب‌ها','.overview'],['گزارش‌ها','input[name=question]'],['داشبورد','.summary-strip']]){
+for(const [title,selector] of [['ربات‌ها','#telegram-token'],['پیام‌ها','article'],['اشخاص',null],['حساب‌ها','.overview'],['چک‌ها','section h2'],['گزارش‌ها','input[name=question]'],['داشبورد','.summary-strip']]){
   await tap(p.locator('.nav button[title="'+title+'"]'));
-  if(!selector)await p.getByRole('button',{name:'پرونده جدید'}).waitFor();
+  if(!selector)await p.getByRole('button',{name:'شخص جدید'}).waitFor();
   else await p.locator(selector).first().waitFor();
   await measure(title);
   if(width===135)await capture(title);
@@ -161,6 +325,19 @@ for(const [title,selector] of [['ربات‌ها','#telegram-token'],['پیام�
   }
   if(title==='پیام‌ها'&&[135,390,1600].includes(width)){
     const button=name=>p.getByRole('button',{name,exact:true});
+    const text=p.locator('textarea[name=text]');
+    let submissions=0;
+    await p.route('**/api/records',r=>{submissions++;return r.fulfill({status:503})});
+    await text.fill('   ');
+    await tap(button('ارسال برای بررسی'));
+    await p.getByRole('alert').filter({hasText:'متنی بنویسید'}).waitFor();
+    assert.equal(submissions,0);
+    await text.fill('پیام آزمایشی');
+    await tap(button('ارسال برای بررسی'));
+    await p.getByRole('alert').filter({hasText:'خطا در دریافت پیام'}).waitFor();
+    assert.equal(await text.inputValue(),'پیام آزمایشی');
+    assert.equal(submissions,1);
+    await text.fill('');
     const live=p.locator('[data-phase=live]');
     await tap(button('ضبط ویس'));
     await live.waitFor({timeout:4000});
@@ -206,16 +383,193 @@ for(const [title,selector] of [['ربات‌ها','#telegram-token'],['پیام�
     await tap(p.getByRole('button',{name:'لغو ضبط'}));
     await p.locator('[data-phase=idle]').waitFor({timeout:4000});
   }
+  if(title==='حساب‌ها'&&[390,1350].includes(width)){
+    await tap(p.getByRole('button',{name:/حساب جدید/}));
+    const modal=p.getByRole('dialog',{name:'حساب جدید'});
+    await modal.getByLabel('نام بانک').fill('ملت');
+    await modal.getByLabel('شماره حساب').fill('۰۰۱۲۳۴۵۶');
+    await modal.getByLabel('نام صاحب حساب').fill(newPerson.name);
+    await modal.getByLabel('توضیحات').fill('حساب پروژه');
+    await measure('bank dialog','dialog[open]');
+    await capture('bank-dialog');
+    await tap(modal.getByRole('button',{name:'ثبت حساب'}));
+    await p.getByRole('button',{name:/دریافت رسید/}).waitFor();
+    await p.getByRole('dialog').getByRole('status').filter({hasText:'حساب ثبت شد'}).waitFor();
+    assert.equal(banks[1].account_number,'00123456');
+    assert.equal(banks[1].ownership,'own');
+    await p.keyboard.press('Escape');
+    await tap(p.getByRole('button',{name:/حساب جدید/}));
+    await pickValue(modal.locator('label').filter({hasText:'مالکیت حساب'}).locator('.dd-btn'),'person');
+    await pickValue(modal.locator('label').filter({hasText:'انتخاب از اشخاص'}).locator('.dd-btn'),newPerson.id);
+    await modal.getByLabel('نام بانک').fill('تجارت');
+    await modal.getByLabel('شماره کارت').fill('۶۰۳۷ ۹۹۰۰ ۰۰۰۰ ۱۲۳۴');
+    await tap(modal.getByRole('button',{name:'ثبت حساب'}));
+    await tap(p.getByRole('button',{name:'بررسی و تکمیل حساب'}));
+    assert.equal(banks[2].card_number,'6037990000001234');
+    assert.equal(banks[2].holder_person_id,newPerson.id);
+    assert.equal(await p.getByLabel('شماره شبا').inputValue(),'IR123456789012345678901234');
+    await p.keyboard.press('Escape');
+    await p.getByRole('button',{name:'ویرایش حساب'}).waitFor();
+    await p.keyboard.press('Escape');
+  }
+  if(title==='چک‌ها'&&[390,568,1350].includes(width)){
+    await tap(p.getByRole('button',{name:/دسته‌چک جدید/}));
+    // On the landscape phone there is no eligible bank yet.
+    if(width===568){
+      const account=p.getByRole('dialog',{name:'حساب جدید'});
+      await account.getByLabel('نام بانک').fill('ملت');
+      await account.getByLabel('شماره حساب').fill('۰۰۱۲۳۴۵۶');
+      await account.getByLabel('نام صاحب حساب').fill(newPerson.name);
+      await tap(account.getByRole('button',{name:'ثبت حساب'}));
+    }
+    const modal=p.getByRole('dialog',{name:'دسته‌چک جدید'});
+    await tap(modal.locator('[data-field=account] .dd-btn'));
+    assert.equal(await modal.getByRole('option').count(),1);
+    await tap(modal.getByRole('option'));
+    await modal.getByLabel('شماره اولین برگ').fill('۰۰۱۰');
+    await modal.getByLabel('تعداد برگ').fill('۱۰');
+    assert.equal(await modal.getByLabel('شماره آخرین برگ').inputValue(),'0019');
+    await modal.locator('input[type=file]').setInputFiles({name:'private.png',mimeType:'image/png',buffer:await p.screenshot()});
+    await measure('book dialog','dialog[open]');
+    await capture('book-dialog');
+    await tap(modal.getByRole('button',{name:'ثبت دسته‌چک'}));
+    await p.locator('.app-toast').getByText('دسته‌چک ثبت شد',{exact:true}).waitFor();
+    await tap(p.getByRole('button',{name:'بستن اعلان'}));
+    await tap(p.getByRole('button',{name:'برگ بعدی'}));
+    assert.equal(books[0].holder,newPerson.name);
+    assert.deepEqual(Object.keys(books[0]).sort(),['account_id','first_no','holder','hue','id','last_no','ledger_id']);
+    await tap(p.getByRole('button',{name:'ثبت چک روی این برگ'}));
+    const form=p.locator('#new-cheque');
+    assert.equal(await form.locator('[name=account_id]').inputValue(),banks[1].id);
+    assert.equal(await form.locator('[name=leaf]').inputValue(),'0011');
+    await pickValue(form.locator('[data-field=person] .dd-btn'),newPerson.id);
+    await tap(form.locator('[data-field=issued_on] .dd-btn'));
+    const calendar=form.locator('.dp');
+    const day=await calendar.locator('.sel').getAttribute('data-iso');
+    await tap(calendar.getByText('میلادی',{exact:true}));
+    assert.equal(await calendar.locator('.sel').getAttribute('data-iso'),day);
+    await capture('gregorian');
+    await tap(calendar.locator('.sel'));
+    await tap(form.locator('[data-field=due_date] .dd-btn'));
+    await tap(calendar.getByRole('button',{name:'ماه بعد'}));
+    await capture('calendar');
+    await tap(calendar.locator('[data-d="15"]'));
+    await form.locator('[name=amount_rial]').fill('۱۵۰۰۰');
+    await form.locator('[name=description]').fill('خرید مصالح');
+    await tap(form.locator('button[type=submit]'));
+    await form.waitFor({state:'detached'});
+    assert.equal(issued[0].cheque_number,'0011');
+    assert(issued[0].issued_on<issued[0].due_date);
+    await p.getByRole('button',{name:/۰۰۱۱ ✓/}).waitFor();
+    await p.getByText('در وجه '+newPerson.name,{exact:true}).first().waitFor();
+    await p.getByRole('heading',{name:'دسته‌چک‌ها'}).evaluate(el=>el.closest('section').scrollIntoView({block:'start'}));
+    await capture('book');
+    await tap(p.getByRole('button',{name:'ثبت چک جدید'}));
+    const direction=form.locator('[data-field=direction] .dd-btn');
+    await pickValue(direction,'issued');
+    await pickValue(form.locator('[data-field=account_id] .dd-btn'),banks[1].id);
+    await pickValue(form.locator('[data-field=person] .dd-btn'),newPerson.id);
+    await pickValue(direction,'received');
+    assert.equal(await form.locator('[name=account_id]').inputValue(),'');
+    assert.equal(await form.locator('[name=person]').inputValue(),'');
+    await pickValue(form.locator('[data-field=person] .dd-btn'),newPerson.id);
+    await form.locator('[name=payee_name]').fill('گیرنده');
+    await form.locator('[name=bank]').fill('ملت');
+    await form.locator('[name=leaf]').fill('0011');
+    await form.locator('[name=amount_rial]').fill('1200');
+    await form.locator('[name=description]').fill('بابت قرارداد');
+    const cancelForm=p.getByRole('button',{name:'انصراف',exact:true});
+    await tap(cancelForm);
+    const prompt=p.getByRole('alertdialog');
+    await prompt.waitFor();
+    await prompt.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
+    assert(await prompt.getByRole('button',{name:'ادامهٔ ویرایش'}).evaluate(el=>document.activeElement===el));
+    await p.waitForTimeout(300);
+    await capture('discard');
+    await p.keyboard.press('Escape');
+    await prompt.waitFor({state:'detached'});
+    assert.equal(await form.locator('[name=description]').inputValue(),'بابت قرارداد');
+    const preview=form.getByRole('group',{name:'پیش‌نمایش چک'});
+    await preview.getByText('گیرنده',{exact:true}).waitFor();
+    await preview.getByText(newPerson.name,{exact:true}).waitFor();
+    await preview.getByText('۱٬۲۰۰',{exact:true}).waitFor();
+    await preview.evaluate(el=>el.scrollIntoView({block:'center'}));
+    await capture('received');
+    await tap(form.locator('[data-field=due_date] .dd-btn'));
+    await tap(calendar.locator('.today'));
+    await tap(form.locator('button[type=submit]'));
+    await form.waitFor({state:'detached'});
+    await p.locator('.app-toast').getByText(/چک ثبت اولیه شد/).waitFor();
+    await capture('success');
+    await tap(p.getByRole('button',{name:'بستن اعلان'}));
+    const saved=p.getByRole('group',{name:'مشخصات چک'}).filter({hasText:'چک دریافتی'});
+    await saved.getByText('گیرنده',{exact:true}).waitFor();
+    await saved.getByText(newPerson.name,{exact:true}).waitFor();
+    await saved.evaluate(el=>el.scrollIntoView({block:'center'}));
+    await measure('saved cheques');
+    await capture('saved-cheques');
+    assert.equal(issued[1].direction,'received');
+    assert.equal(issued[1].account_id,null);
+    assert.equal(issued[1].cheque_number,'0011');
+    await tap(p.getByRole('button',{name:'برگ بعدی'}));
+    await tap(p.getByRole('button',{name:'ثبت چک روی این برگ'}));
+    await form.locator('[name=description]').fill('پیش‌نویس');
+    await tap(cancelForm);
+    await tap(prompt.getByRole('button',{name:'خروج بدون ذخیره'}));
+    await form.waitFor({state:'detached'});
+    assert.equal(issued.length,2);
+    if(width===1350){
+      await tap(p.getByRole('button',{name:'ثبت چک جدید'}));
+      await form.locator('[name=description]').fill('آزمون بازگشت');
+      await p.evaluate(()=>history.back());
+      await tap(prompt.getByRole('button',{name:'ادامهٔ ویرایش'}));
+      assert.equal(await form.locator('[name=description]').inputValue(),'آزمون بازگشت');
+      await p.evaluate(()=>history.back());
+      await tap(prompt.getByRole('button',{name:'خروج بدون ذخیره'}));
+      await p.waitForURL('**/transactions');
+    }
+  }
   if(title==='اشخاص'){
-    await tap(p.getByRole('button',{name:'پرونده جدید'}));
+    await tap(p.getByRole('button',{name:'شخص جدید'}));
+    const modal=p.getByRole('dialog',{name:'شخص جدید'});
+    const field=modal.locator('input[name=name]');
+    assert(await field.evaluate(el=>el===document.activeElement));
     await measure('new person','dialog[open]');
     await p.keyboard.press('Escape');
+    await modal.waitFor({state:'hidden'});
+    if([390,568,1350].includes(width)){
+      await tap(p.getByRole('button',{name:'شخص جدید'}));
+      await field.fill('  ');
+      await pickValue(modal.locator('[data-field=kind] .dd-btn'),newPerson.kind);
+      const submit=modal.getByRole('button',{name:'ثبت شخص'});
+      await tap(submit);
+      await modal.getByText('نام شخص یا شرکت را وارد کنید.').waitFor();
+      await field.fill(newPerson.name);
+      await modal.locator('input[name=role]').fill(newPerson.role);
+      await tap(submit);
+      await modal.getByText(/ثبت شخص انجام نشد/).waitFor();
+      assert.equal(await field.inputValue(),newPerson.name);
+      await tap(submit);
+      await p.getByRole('heading',{name:newPerson.name,exact:true}).waitFor();
+      await tap(p.getByRole('button',{name:'همهٔ اشخاص'}));
+      await p.getByRole('button',{name:/رضا محمدی/}).waitFor();
+    }
   }
   await open();
 }
 await tap(p.locator('.nav button[title="تنظیمات"]'));
 await p.locator('.sheet').waitFor();
 await measure('settings','.sheet');
+if(width===390||width===961){
+  await tap(p.locator('.mode-seg [data-k=system]'));
+  await p.emulateMedia({colorScheme:theme==='dark'?'light':'dark'});
+  assert.notEqual(await scheme(),theme);
+  await p.emulateMedia({colorScheme:theme});
+  assert.equal(await scheme(),theme);
+  await tap(p.locator('.hue-card[data-k=gold]'));
+  await tap(p.locator('.hue-card[data-k=green]'));
+  assert.equal(await p.evaluate(()=>localStorage.getItem('hue')),'green');
+}
 console.log(tag,'edge',Math.round(width-box.x-box.width),'sidebar',Math.round(box.width));
 } catch(e){issues.push([tag,e.message.slice(0,200)])}finally{await p.close()}
 }

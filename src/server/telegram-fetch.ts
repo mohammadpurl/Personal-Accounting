@@ -1,4 +1,4 @@
-import { request, Socks5ProxyAgent } from 'undici';
+import { request, Socks5ProxyAgent, fetch as privateFetch } from 'undici';
 
 let agent: Socks5ProxyAgent | undefined;
 function dispatcher(){
@@ -21,5 +21,6 @@ export const telegramFetch: typeof fetch = async (input, init) => {
   const url = new URL(input instanceof Request ? input.url : String(input));
   if (url.origin !== 'https://api.telegram.org') throw new Error('Unexpected Telegram host');
   const options = {...init, redirect:'error' as const, dispatcher:dispatcher()};
-  return fetch(input, options);
+  // Avoid Next.js fetch tracing for URLs containing a bot credential.
+  return await privateFetch(url,options as Parameters<typeof privateFetch>[1]) as unknown as Response;
 };

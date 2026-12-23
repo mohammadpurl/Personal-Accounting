@@ -46,10 +46,11 @@ describe('the internal door', () => {
     calls.length = 0;
     await call('linked', BALE, { externalUser: '42' });
     expect(calls[0]).toEqual({ fn: 'is_linked', args: { p_channel: 'bale', p_external_user: '42' } });
-    await call('linked', RELAY, { externalUser: '42' });
-    expect(calls[1]).toEqual({ fn: 'is_linked', args: { p_channel: 'telegram', p_external_user: '42' } });
+    for (const action of ['linked','link','ingest','original','dossier','notify-claim','notify-done'])
+      expect((await call(action, RELAY, { externalUser: '42' })).status).toBe(403);
+    expect(calls).toHaveLength(1);
     await call('notify-done', BALE, { job: 9, lease: 'L', ok: true });
-    expect(calls[2]).toEqual({ fn: 'finish_notify', args: { p_job: 9, p_lease: 'L', p_channel: 'bale', p_ok: true, p_error: null } });
+    expect(calls[1]).toEqual({ fn: 'finish_notify', args: { p_job: 9, p_lease: 'L', p_channel: 'bale', p_ok: true, p_error: null } });
   });
   it('two identical requests in the same second both pass; the same signed request twice does not', async () => {
     const a = await call('linked', BALE, { externalUser: '7' });

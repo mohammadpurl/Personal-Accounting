@@ -74,7 +74,9 @@ export default function ReportQuestion({db,ledger}:Props){
     setBusy(false);
     setAnswer(undefined);
   }
+  const [submitted,setSubmitted]=useState("");
   async function submit(value:string){
+    setSubmitted(value);
     last.current=value;
     edit(value.replace(/ #[a-f0-9-]{8,36}$/i,''));
     const request=current.current=new AbortController();
@@ -103,6 +105,8 @@ export default function ReportQuestion({db,ledger}:Props){
       {busy?'در حال دریافت گزارش تازه…':answer&&!answer.error?(answer.choices?'یک گزینه را انتخاب کنید.':'پاسخ آماده است.') :''}
     </div>
     {answer&&<div className={s.answer} role={answer.error?'alert':undefined}>{answer.text}</div>}
+    {process.env.NEXT_PUBLIC_REPORT_AI==='1'&&answer&&!answer.error&&!answer.choices&&
+      <Explanation db={db} ledger={ledger} query={submitted}/>}
     {answer?.choices?.map(c=><button key={c.query} onClick={()=>{input.current?.focus();void submit(c.query)}}>
       <bdi>{c.label}</bdi><bdi dir="ltr">#{c.code}</bdi>
     </button>)}
@@ -111,4 +115,36 @@ export default function ReportQuestion({db,ledger}:Props){
     </details>}
     {answer?.sources?.map(source=><Evidence key={source.key} {...{db,ledger,source}}/>)}
   </section>
+}
+
+function Explanation({db,ledger,query}:Props&{query:string}){
+  const [text,setText]=useState('');
+  const [busy,setBusy]=useState(false);
+  const controller=useRef<AbortController|null>(null);
+  useEffect(()=>()=>controller.current?.abort(),[]);
+  async function explain(){
+    const request=controller.current=new AbortController();
+    setBusy(true);
+    setText('');
+    try{
+      const {data:{session}}=await db.auth.getSession();
+      if(!session)throw Error();
+      const response=await fetch('/api/report-explanation',{method:'POST',
+        headers:{Authorization:'Bearer '+session.access_token,'Content-Type':'application/json'},
+        body:JSON.stringify({ledger,query}),signal:AbortSignal.any([request.signal,AbortSignal.timeout(60000)])});
+      if(!response.ok||!response.body)throw Error();
+      const reader=response.body.pipeThrough(new TextDecoderStream()).getReader();
+      while(true){
+        const {done,value}=await reader.read();
+        if(done)break;
+        setText(t=>t+value);
+      }
+    }catch{if(!request.signal.aborted)setText('توضیح دریافت نشد. کمی بعد دوباره تلاش کنید.')}
+    finally{if(!request.signal.aborted)setBusy(false)}
+  }
+  return <div>
+    <small>برای توضیح هوش مصنوعی، متن پاسخ بالا به OpenAI ارسال می‌شود.</small>
+    <button type="button" disabled={busy} onClick={explain}>{busy?'در حال دریافت…':'ارسال و دریافت توضیح'}</button>
+    <p aria-live="polite" aria-busy={busy}>{text}</p>
+  </div>
 }

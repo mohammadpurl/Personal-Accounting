@@ -10,9 +10,6 @@ import type { ServerDb } from './db';
 export type Caller = 'relay' | 'bale-bot';
 export type Channel = 'bale' | 'telegram';
 
-/** Each process may act only for its own channel: the Bale bot for Bale, the relay for Telegram and the AI jobs. */
-export const channelOf = (caller: Caller): Channel => (caller === 'bale-bot' ? 'bale' : 'telegram');
-
 // Only these types are stored as what they claim to be; anything else (html, svg, scripts …) is kept as an opaque
 // download, so an archived file can never run as a page.
 const EXT: Record<string, string> = {

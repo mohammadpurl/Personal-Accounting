@@ -3,7 +3,6 @@
 // with a sliding pill on the current page, top bar with the page title, the assistant button, and Settings.
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { animate, MotionConfig, stagger, useReducedMotion } from 'motion/react';
-import gsap from 'gsap';
 import { EASE, Icon, Sheet, SheetHead, useToast } from './ui';
 import Link from 'next/link';
 import { toPersianDigits } from '@/lib/money';
@@ -11,6 +10,8 @@ import { includesFa, initialsFa } from '@/lib/text';
 
 export type NavItem = { id?: string; action?: () => void; href?: string; soon?: string; icon: string; label: string; badge?: 'inbox' | 'cheques'; live?: boolean };
 const HUES = [
+  { k: 'green', v: 'سبز دفتر', c: ['#0b3a3d', '#06665c', '#a9ddc7'] },
+  { k: 'gold', v: 'طلایی', c: ['#0f1e37', '#c9a227', '#07111f'] },
   { k: 'blue', v: 'آبی یخی', c: ['#2563eb', '#7c3aed', '#0891b2'] },
   { k: 'violet', v: 'بنفش یاسی', c: ['#7c3aed', '#db2777', '#4f46e5'] },
   { k: 'teal', v: 'فیروزه‌ای', c: ['#0d9488', '#0284c7', '#059669'] },
@@ -41,6 +42,24 @@ const getMode = (): Mode => { const m = recall('mode'); return m === 'light' || 
 // Pressing a control shrinks it a little (Motion); .capture-top has its own whileTap.
 const PRESSABLE = '.btn:not(.capture-top), .icon-btn, .cap-opt, .nav a, .nav button, .theme-btn, .dp-day, .pages button, .seg button, .dd-btn, .tx-open, .hue-card, .collapse-btn, .toast-act, .stage.more button';
 
+function applyMode(mode: Mode) {
+  store('mode', mode);
+  if (mode === 'system') root().removeAttribute('data-theme');
+  else root().dataset.theme = mode;
+  announce();
+}
+
+export function ThemeSwitch() {
+  const dark = usePref(isDark, false);
+  return <button className="theme-btn" type="button" role="switch" aria-checked={dark}
+    aria-label="حالت شب" title={dark ? 'تغییر به حالت روشن' : 'تغییر به حالت تیره'}
+    onClick={() => applyMode(isDark() ? 'light' : 'dark')}>
+    {dark ? <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+      <circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/>
+    </svg> : <Icon name="moon" size="sm" />}
+  </button>;
+}
+
 type FrameProps = {
   children: ReactNode; title: string; active: string; workspaceName:string; ownerName:string;
   main: NavItem[]; project: NavItem[]; subtitle:ReactNode; toolbar:ReactNode;
@@ -53,8 +72,8 @@ export function ShellFrame({children,title,active,workspaceName,ownerName,main,p
   const reduce = useReducedMotion();
   const collapsed = usePref(() => recall('sb-collapsed') === '1', false);
   const narrow = usePref(() => matchMedia('(max-width: 960px)').matches, false);
-  const dark = usePref(isDark, true);
-  const hue = usePref(() => root().getAttribute('data-hue') ?? 'teal', 'teal');
+
+  const hue = usePref(() => root().getAttribute('data-hue') ?? 'green', 'green');
   const mode = usePref(getMode, 'system' as Mode);
   const [drawerWanted, setDrawer] = useState(false);
   const drawer = narrow && drawerWanted;
@@ -73,6 +92,7 @@ export function ShellFrame({children,title,active,workspaceName,ownerName,main,p
   }, [reduce]);
   const sidebar = useRef<HTMLElement>(null), scroller = useRef<HTMLDivElement>(null), pill = useRef<HTMLSpanElement>(null);
   const menuBtn = useRef<HTMLButtonElement>(null);
+  const drawerOpener = useRef<HTMLButtonElement|null>(null);
   const badges = { inbox: pending, cheques: chequesDue };
 
   // drawer: page is inert while open; closed drawer is inert on phones. While a window is open it owns inert.
@@ -88,11 +108,12 @@ export function ShellFrame({children,title,active,workspaceName,ownerName,main,p
     addEventListener('sheet-closed', apply);
     return () => removeEventListener('sheet-closed', apply);
   }, [narrow, drawer]);
-  const openDrawer = (o: boolean) => {
+  const openDrawer = (o: boolean, opener?:HTMLButtonElement) => {
+    if (opener) drawerOpener.current=opener;
     setDrawer(o);
     requestAnimationFrame(() => {
       if (o) (sidebar.current?.querySelector<HTMLElement>('.nav .active') ?? sidebar.current?.querySelector<HTMLElement>('.drawer-close'))?.focus();
-      else menuBtn.current?.focus();
+      else (drawerOpener.current??menuBtn.current)?.focus();
     });
   };
   useEffect(() => {
@@ -101,7 +122,7 @@ export function ShellFrame({children,title,active,workspaceName,ownerName,main,p
       if (e.key !== 'Escape') return;
       e.preventDefault();
       setDrawer(false);
-      requestAnimationFrame(() => menuBtn.current?.focus());
+      requestAnimationFrame(() => (drawerOpener.current??menuBtn.current)?.focus());
     };
     addEventListener('keydown', k);
     return () => removeEventListener('keydown', k);
@@ -151,8 +172,9 @@ export function ShellFrame({children,title,active,workspaceName,ownerName,main,p
     if (!a || !a.offsetParent) { p.style.opacity = '0'; return; }
     const li = a.parentElement as HTMLElement;
     p.style.opacity = '1';
-    if (animate && !reduce) gsap.to(p, { y: li.offsetTop, height: a.offsetHeight, duration: 0.6, ease: 'power3.out' });
-    else gsap.set(p, { y: li.offsetTop, height: a.offsetHeight });
+    p.style.transition=animate&&!reduce?'transform .45s ease-out,height .45s ease-out':'none';
+    p.style.transform='translateY('+li.offsetTop+'px)';
+    p.style.height=a.offsetHeight+'px';
   }, [reduce]);
   useEffect(() => { movePill(true); }, [active, movePill]);
   // after moving to another page, focus its title (not on first load, so «رفتن به محتوا» stays the first Tab stop)
@@ -170,13 +192,6 @@ export function ShellFrame({children,title,active,workspaceName,ownerName,main,p
 
   const toggleCollapsed = () => { store('sb-collapsed', collapsed ? '0' : '1'); announce(); };
   const applyHue = (k: string) => { root().setAttribute('data-hue', k); store('hue', k); announce(); };
-  const applyMode = (k: Mode) => {
-    store('mode', k);
-    if (k === 'system') root().removeAttribute('data-theme'); else root().setAttribute('data-theme', k);
-    announce();
-  };
-  const toggleDark = () => applyMode(isDark() ? 'light' : 'dark');
-
   const navItem = (item: NavItem, i: number) => {
     if (filter.trim() && !includesFa(item.label, filter)) return null;
     const inner = (
@@ -240,9 +255,7 @@ export function ShellFrame({children,title,active,workspaceName,ownerName,main,p
           <div className="user">
             <span className="avatar" aria-hidden="true">{initialsFa(ownerName)}</span>
             <div style={{minWidth:0,overflow:'hidden',textOverflow:'ellipsis'}} title={ownerName}><b dir="auto">{ownerName}</b><small>صاحب‌کار</small></div>
-            <button className="theme-btn" type="button" role="switch" aria-checked={dark} aria-label="حالت شب" title="حالت شب" onClick={toggleDark}>
-              <Icon name="moon" size="sm" />
-            </button>
+            <ThemeSwitch />
           </div>
         </div>
       </aside>
@@ -251,7 +264,7 @@ export function ShellFrame({children,title,active,workspaceName,ownerName,main,p
       <div className="main" id="top">
         <a className="skip-link" href="#content">رفتن به محتوای صفحه</a>
         <header className="topbar glass pre-drop" ref={topbar}>
-          <button ref={menuBtn} className="icon-btn menu-btn" type="button" aria-label="باز کردن منو" aria-controls="sidebar" aria-expanded={drawer} onClick={() => openDrawer(true)}>
+          <button ref={menuBtn} className="icon-btn menu-btn" type="button" aria-label="باز کردن منو" aria-controls="sidebar" aria-expanded={drawer} onClick={e => openDrawer(true,e.currentTarget)}>
             <Icon name="menu" />
           </button>
           <div className="page-title">
@@ -261,8 +274,16 @@ export function ShellFrame({children,title,active,workspaceName,ownerName,main,p
           {toolbar}
         </header>
         <div id="content" className="page">{children}</div>
+        {isDashboard && <nav className="mobile-tabs" aria-label="دسترسی سریع">
+          {['home','inbox','cheques','accounts'].map(id => {
+            const item = [...main,...project].find(entry => entry.id === id);
+            return item?.action && <button key={id} type="button" aria-current={active===id?'page':undefined} onClick={item.action}>
+              <Icon name={item.icon}/>{item.label}
+            </button>;
+          })}
+          <button type="button" aria-controls="sidebar" aria-expanded={drawer} onClick={e=>openDrawer(true,e.currentTarget)}><Icon name="menu"/>بیشتر</button>
+        </nav>}
       </div>
-
       {floating}
 
       <Sheet open={settings} onClose={() => setSettings(false)} returnFocus=".menu-btn">

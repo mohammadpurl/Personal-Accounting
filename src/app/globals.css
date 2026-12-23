@@ -767,3 +767,31 @@ input[type=search]::-webkit-search-cancel-button { -webkit-appearance: none; app
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+.form-control{min-width:0;max-width:100%;position:relative}
+.form-control .control-proxy{position:absolute!important;width:1px!important;height:1px!important;min-height:0!important;padding:0!important;border:0!important;opacity:0;pointer-events:none;top:0;left:0}
+.form-control .dd-pop:not(.dp){width:100%;min-width:0}
+.form-control .dd-list li,.form-control .dd-list li span{white-space:normal;overflow-wrap:anywhere;min-width:0}
+.form-control .dd-list{max-height:min(230px,44dvh);overflow:auto}
+.dd-pop.dp{max-height:90dvh;overflow-y:auto}
+.dp-modes{display:flex;gap:4px;margin-bottom:4px}
+.dp-modes button{flex:1;background:var(--glass-soft);color:var(--fg);padding:8px;border-radius:10px;cursor:pointer}
+.dp-modes button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink)}
+@media(min-width:641px){.form-control .dd-pop.dp{min-width:0;max-width:min(100%,330px)}}
+
+.toast.app-toast{
+  --tone:var(--accent-text);--wash:var(--accent-soft);
+  inset-inline:16px;translate:none;margin-inline:auto;
+  width:max-content;max-width:min(450px,calc(100vw - 32px));border-radius:18px;
+  background:var(--sheet-solid);color:var(--fg);padding:9px 12px 9px 6px;
+  border:1px solid var(--glass-border);box-shadow:0 12px 36px #001d251f,0 2px 6px #001d2508;
+  font-size:14px;font-weight:550;line-height:1.85;overflow-wrap:anywhere
+}
+.toast.app-toast.error{--tone:var(--neg);--wash:var(--neg-soft)}
+.app-toast .toast-icon,.app-toast .toast-dismiss{display:grid;place-items:center;flex-shrink:0}
+.app-toast .toast-icon{width:35px;height:35px;border-radius:12px;background:var(--wash)}
+.toast.app-toast .toast-icon svg{color:var(--tone)}
+.app-toast .toast-dismiss{width:40px;height:40px;border:0;border-radius:12px;background:none;cursor:pointer}
+.app-toast .toast-dismiss:hover{background:var(--glass-soft)}
+.toast.app-toast .toast-dismiss svg{color:var(--muted)}
+@media(max-width:960px){.toast.app-toast{bottom:calc(84px + env(safe-area-inset-bottom))}}

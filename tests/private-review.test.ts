@@ -18,6 +18,25 @@ const mock=()=>{
   const api={send,answer:vi.fn(async()=>{}),getUpdates:vi.fn(),download:vi.fn()};
   return {db,api,send,rpc};
 };
+it('requires a second click by the bound owner before removing a draft',async()=>{
+  const {db,api,send,rpc}=mock();
+  await deliverReview(db,bot,api);
+  expect(JSON.stringify(send.mock.calls.at(-1)?.[2])).toContain('حذف پیش‌نویس');
+  rpc.mockClear();
+  const message:TgMessage={message_id:3,chat:{id:42,type:'private'},from:{id:7}};
+  const click=(action:string,actor=42)=>reviewUpdate(db,bot,api,{update_id:3,callback_query:{
+    message,from:{id:actor},id:'q',data:action+':'+i.id+':'+i.revision,
+  }});
+  await click('remove');
+  expect(JSON.stringify(send.mock.calls.at(-1)?.[2])).toContain('تأیید حذف');
+  await click('keep');
+  await click('erase',55);
+  expect(rpc).not.toHaveBeenCalled();
+  await click('remove');
+  await click('erase');
+  expect(rpc).toHaveBeenCalledOnce();
+  expect(rpc).toHaveBeenCalledWith('telegram_topic',{p_revision:'rev',p_chat:'42',p_request:{action:'reject',id:i.id,revision:i.revision}});
+});
 it('keeps exact currency and disallows ambiguous people, malformed grouping, duplicates and reversed direction',()=>{
   const text=moneyText(i,d);
   expect(approvable(i,d)).toBe(true);

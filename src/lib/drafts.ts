@@ -93,10 +93,12 @@ export const draftFields = {
       sayad_no: z.string().regex(/^\d{16}$/, { error: 'شمارهٔ صیادی ۱۶ رقم است' }).optional(),
       stage_id: uuid.optional(),
       settles: z.boolean().optional(), // an issued cheque for a debt already owed: not a new cost when it clears
-      description: z.string().optional(),
+      description: text('بابت چک').max(2000),
+      payee_name:z.string().trim().max(200).optional(),
     })
     .superRefine((f, ctx) => {
       if (f.direction === 'issued' && !f.account_id) ctx.addIssue({ code: 'custom', path: ['account_id'], message: 'چک از کدام حساب است؟' });
+      if (f.direction === 'received' && !f.payee_name) ctx.addIssue({code:'custom',path:['payee_name'],message:'چک در وجه چه کسی است؟'});
     }),
   daily_note: z.object({ body: text('متن یادداشت'), note_date: isoDate.optional(), stage_id: uuid.optional() }),
   document: z.object({

@@ -22,9 +22,9 @@ it('isolates live report reads and evidence by ledger, owner, identity and curre
     }
     const [a,b]=projects;
     await db.query("insert into stage_budgets(ledger_id,stage_id,budget_rial) select $1,id,123 from stages where ledger_id=$2 and name='طراحی'",[b.id,a.id]);
-    await db.query(`insert into cheques(ledger_id,person_id,direction,amount_rial,due_date,status,voided_at)
-      values ($1,$2,'received',7,today_tehran()+7,'pending',null),($1,$2,'received',8,today_tehran()+8,'pending',null),
-      ($1,$2,'received',9,today_tehran(),'cancelled',null),($1,$2,'received',10,today_tehran(),'pending',now())`,[a.id,a.person]);
+    await db.query(`insert into cheques(ledger_id,person_id,direction,amount_rial,due_date,status,voided_at,description,payee_name)
+      values ($1,$2,'received',7,today_tehran()+7,'pending',null,'sale','Example'),($1,$2,'received',8,today_tehran()+8,'pending',null,'sale','Example'),
+      ($1,$2,'received',9,today_tehran(),'cancelled',null,'sale','Example'),($1,$2,'received',10,today_tehran(),'pending',now(),'sale','Example')`,[a.id,a.person]);
     const {ib}=await one<{ib:string}>(db,"insert into inbox_items(ledger_id,channel,sender_user_id,status) values($1,'bale',$2,'ready') returning id ib",[a.id,owners[0]]);
     for(const [i,material] of ['سیمان','سيمان','سیمان'].entries()){
       await db.query("insert into drafts(ledger_id,inbox_item_id,ord,kind,status,fields) values($1,$2,$3,'daily_note',$4,$5)",

@@ -1,0 +1,38 @@
+.board{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;min-width:0;container-type:inline-size}
+.groups,.heading,.tools,.row{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.groups{justify-self:start;border-radius:18px;padding:5px;background:var(--glass);box-shadow:var(--shadow);border:1px solid var(--glass-border)}
+.groups button,.tools button,.heading button,.row button,.panel>button,.tools input{font:inherit;font-size:14px;min-height:42px;max-width:100%;border-radius:24px;color:var(--fg);padding:8px 15px;font-weight:600;border:1px solid transparent;background:var(--glass-soft);cursor:pointer;overflow-wrap:anywhere}
+.groups button{background:transparent}
+.groups b{margin-inline-start:8px;border:1px solid currentColor;border-radius:12px;padding:0 8px;font-size:12px}
+.board button[aria-pressed=false]:hover{background:var(--glass-hover)}
+.board button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);box-shadow:var(--action-shadow)}
+.board .panel{padding:18px;min-width:0;overflow-wrap:anywhere}
+.heading{gap:12px;font-size:14px;color:var(--accent-text);margin-bottom:12px}
+.heading h2{color:var(--fg);font-size:18px}
+.heading button{background:transparent;font-size:22px;padding:0 6px}
+.heading span+span{color:var(--muted)}
+.tools{gap:7px;margin-bottom:12px}
+.tools input{flex:1 1 200px;min-width:0;cursor:text;font-weight:400;border-color:var(--field-border);background:var(--glass);padding-inline:16px}
+.tools input::placeholder{color:var(--muted)}
+.panel>p{padding:10px 0}
+.panel h3{margin:14px 0;font-size:15px}
+.row{display:grid;grid-template-columns:1fr 1.4fr 1fr 1fr auto;padding:12px 16px;gap:12px;border:1px solid var(--field-border);background:var(--glass-soft);border-radius:17px;margin:10px 0;font-size:14px}
+.row button{display:flex;align-items:center;gap:4px;background:var(--accent-soft);color:var(--accent-text)}
+.row small{display:block}
+@container (max-width:760px){
+  .board .panel{padding:12px}
+  .groups,.tools{display:grid;width:100%;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+  .groups button,.tools button{font-size:13px;padding:5px;min-height:44px}
+  .tools input{grid-column:1/-1;width:100%;min-height:44px}
+  .tools button:nth-child(4):last-of-type,.tools button:nth-child(7):last-of-type{grid-column:1/-1}
+  .heading h2{flex:1 1 70%}
+  .heading span{font-size:12px}
+  .groups button,.tools button{border-radius:13px}
+  .heading{gap:6px;font-size:13px}
+  .row{grid-template-columns:repeat(2,minmax(0,1fr));padding:10px}
+}
+@container (max-width:310px){
+  .groups,.tools,.row{grid-template-columns:minmax(0,1fr)}
+
+  .board .panel{padding:5px}
+}

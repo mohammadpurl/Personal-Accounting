@@ -88,12 +88,12 @@ it('scopes assignments, balances and schedules to the project owner',async()=>{
   });
 });
 
-async function inboxWithDrafts(drafts: { kind: string; fields: Record<string, unknown> }[], sender = OWNER) {
+async function inboxWithDrafts(drafts: { kind: string; fields: Record<string, unknown> }[], sender = OWNER, kind='voice') {
   return asService(db, async () => {
     const media = await one<{ id: string }>(db,
       `insert into media (ledger_id, kind, channel, sender_user_id, external_chat_id, external_message_id, storage_path, mime, size_bytes, sha256)
-       values ($1::uuid, 'voice', 'bale', $2, 'c1', gen_random_uuid()::text, $1::text || '/inbox/' || gen_random_uuid() || '.ogg', 'audio/ogg', 4096, $3) returning id`,
-      [project, sender, sha(Math.floor(Math.random() * 1e9))]);
+       values ($1::uuid, $4, 'bale', $2, 'c1', gen_random_uuid()::text, $1::text || '/inbox/' || gen_random_uuid() || '.ogg', 'audio/ogg', 4096, $3) returning id`,
+      [project, sender, sha(Math.floor(Math.random() * 1e9)),kind]);
     const ib = await one<{ id: string }>(db,
       `insert into inbox_items (ledger_id, channel, sender_user_id, status) values ($1, 'bale', $2, 'ready') returning id`, [project, sender]);
     await db.query(`insert into inbox_item_media (inbox_item_id, media_id) values ($1, $2)`, [ib.id, media.id]);
@@ -734,7 +734,7 @@ describe('round-3 findings', () => {
 
 describe('cheques', () => {
   it('a cheque card waits in «چک‌ها»; clearing moves the money, bouncing takes it back; only money roles see it', async () => {
-    const x = await inboxWithDrafts([{ kind: 'cheque', fields: { direction: 'issued', amount_rial: '900000000', person_id: omid, due_date: '2026-11-26', account_id: bank, sayad_no: '1405090500123456', stage_id: frame } }]);
+    const x = await inboxWithDrafts([{ kind: 'cheque', fields: { direction: 'issued', description:'steel', amount_rial: '900000000', person_id: omid, due_date: '2026-11-26', account_id: bank, sayad_no: '1405090500123456', stage_id: frame } }]);
     await asUser(db, OWNER, async () => { await db.query(`select confirm_inbox($1, $2)`, [x.inbox, x.drafts]); });
     const id = (await one<{ id: string }>(db, `select id from cheques where draft_id = $1`, [x.drafts[0]])).id;
     const before = await balance(bank);
@@ -758,8 +758,8 @@ describe('cheques', () => {
     const bad = await inboxWithDrafts([{ kind: 'cheque', fields: { direction: 'issued', amount_rial: '1000', person_id: omid, due_date: '2026-12-01' } }]);
     await asUser(db, OWNER, async () => {
       await expect(db.query(`select confirm_inbox($1, $2)`, [bad.inbox, bad.drafts])).rejects.toThrow(/drawn on/);
-      await db.query(`insert into cheques (ledger_id, direction, amount_rial, person_id, due_date, sayad_no) values ($1, 'received', 5, $2, '2026-12-01', '1111222233334444')`, [project, omid]);
-      await expect(db.query(`insert into cheques (ledger_id, direction, amount_rial, person_id, due_date, sayad_no) values ($1, 'received', 5, $2, '2026-12-01', '1111222233334444')`, [project, omid]))
+      await db.query(`insert into cheques (ledger_id, direction, amount_rial, person_id, due_date, description, payee_name, sayad_no) values ($1, 'received', 5, $2, '2026-12-01', 'sale', 'Example', '1111222233334444')`, [project, omid]);
+      await expect(db.query(`insert into cheques (ledger_id, direction, amount_rial, person_id, due_date, description, payee_name, sayad_no) values ($1, 'received', 5, $2, '2026-12-01', 'sale', 'Example', '1111222233334444')`, [project, omid]))
         .rejects.toThrow(/duplicate/);
     });
   });
@@ -768,7 +768,7 @@ describe('cheques', () => {
 describe('cheque lock', () => {
   it('a client cannot switch off the lock on a cleared cheque', async () => {
     const id = await asUser(db, OWNER, async () => {
-      const c = await one<{ id: string }>(db, `insert into cheques (ledger_id, direction, amount_rial, person_id, due_date, account_id) values ($1, 'issued', 1000, $2, '2026-12-01', $3) returning id`, [project, omid, bank]);
+      const c = await one<{ id: string }>(db, `insert into cheques (ledger_id, direction, amount_rial, person_id, due_date, account_id, description) values ($1, 'issued', 1000, $2, '2026-12-01', $3, 'steel') returning id`, [project, omid, bank]);
       await db.query(`select set_cheque_status($1, 'cleared')`, [c.id]);
       return c.id;
     });
@@ -789,7 +789,7 @@ describe('cheque review round', () => {
   });
   it('the transaction of a cleared cheque is changed only through the cheque', async () => {
     const { id, tx } = await asUser(db, OWNER, async () => {
-      const c = await one<{ id: string }>(db, `insert into cheques (ledger_id, direction, amount_rial, person_id, due_date, account_id) values ($1, 'issued', 7000, $2, '2026-12-02', $3) returning id`, [project, omid, bank]);
+      const c = await one<{ id: string }>(db, `insert into cheques (ledger_id, direction, amount_rial, person_id, due_date, account_id, description) values ($1, 'issued', 7000, $2, '2026-12-02', $3, 'steel') returning id`, [project, omid, bank]);
       const t = await one<{ tx: string }>(db, `select set_cheque_status($1, 'cleared')::text tx`, [c.id]);
       return { id: c.id, tx: t.tx };
     });
@@ -803,8 +803,8 @@ describe('cheque review round', () => {
   });
   it('the same Sayad number may sit in two different ledgers', async () => {
     await asUser(db, OWNER, async () => {
-      await db.query(`insert into cheques (ledger_id, direction, amount_rial, person_id, due_date, sayad_no) values ($1, 'received', 5, $2, '2026-12-01', '9999888877776666')`, [project, omid]);
-      await db.query(`insert into cheques (ledger_id, direction, amount_rial, person_id, due_date, sayad_no) values ($1, 'received', 5, $2, '2026-12-01', '9999888877776666')`, [personal, omid]);
+      await db.query(`insert into cheques (ledger_id, direction, amount_rial, person_id, due_date, description, payee_name, sayad_no) values ($1, 'received', 5, $2, '2026-12-01', 'sale', 'Example', '9999888877776666')`, [project, omid]);
+      await db.query(`insert into cheques (ledger_id, direction, amount_rial, person_id, due_date, description, payee_name, sayad_no) values ($1, 'received', 5, $2, '2026-12-01', 'sale', 'Example', '9999888877776666')`, [personal, omid]);
     });
   });
 });
@@ -812,7 +812,7 @@ describe('cheque review round', () => {
 describe('cheque link survives reopening', () => {
   it('the old transaction of a reopened cheque cannot be restored, so the money is never counted twice', async () => {
     const { id, tx } = await asUser(db, OWNER, async () => {
-      const c = await one<{ id: string }>(db, `insert into cheques (ledger_id, direction, amount_rial, person_id, due_date, account_id) values ($1, 'issued', 1000, $2, '2026-12-03', $3) returning id`, [project, omid, bank]);
+      const c = await one<{ id: string }>(db, `insert into cheques (ledger_id, direction, amount_rial, person_id, due_date, account_id, description) values ($1, 'issued', 1000, $2, '2026-12-03', $3, 'steel') returning id`, [project, omid, bank]);
       const t = await one<{ tx: string }>(db, `select set_cheque_status($1, 'cleared')::text tx`, [c.id]);
       await db.query(`select set_cheque_status($1, 'pending')`, [c.id]);
       return { id: c.id, tx: t.tx };
@@ -970,4 +970,70 @@ describe('the sender hears back even when it fails', () => {
       await db.query("select queue_due('telegram')");
     });
   });
+});
+
+it('isolates bank files, matches one printed number and reserves cheque leaves per account',async()=>{
+  const {media}=await inboxWithDrafts([],OWNER,'image');
+  await asService(db,()=>db.query("update media set ocr_text='رسید انتقال شماره حساب: ۰۰۱۲۳۴۵۶' where id=$1",[media]));
+  const add=(name:string)=>one<{id:string}>(db,`insert into accounts(ledger_id,name,kind,bank_name,account_number,holder_name)
+    values($1,$2,'bank',$2,'00123456','owner') returning id`,[project,name]);
+  const receipts=async(id:string)=>(await db.query('select * from bank_receipts($1)',[id])).rows;
+  const account=await asUser(db,OWNER,async()=>{
+    const {id}=await add('bank A');
+    expect(await receipts(id)).toMatchObject([{file_id:media,confirmed:false}]);
+    await add('bank B');
+    expect(await receipts(id)).toEqual([]);
+    const book=(start:string)=>db.query(`insert into cheque_books(ledger_id,account_id,holder,first_no,last_no)
+      values($1,$2,'owner',$3,'120')`,[project,id,start]);
+    await book('0100');
+    await expect(book('120')).rejects.toThrow();
+    const issue=(num:string)=>db.query(`insert into cheques(ledger_id,account_id,direction,person_id,amount_rial,due_date,description,cheque_number)
+       values($1,$2,'issued',$3,5000,current_date,'test leaf',$4)`,[project,id,crew,num]);
+    await issue('0102');
+    await expect(issue('102')).rejects.toThrow();
+    return id;
+  });
+  await asService(db,()=>db.query(`insert into transactions(ledger_id,account_id,amount_rial,occurred_on,source_media_id)
+    values($1,$2,500,current_date,$3)`,[project,account,media]));
+  await asUser(db,OWNER,async()=>expect(await receipts(account)).toMatchObject([{file_id:media,confirmed:true}]));
+  await asUser(db,STRANGER,async()=>{
+    expect(await receipts(account)).toEqual([]);
+    expect((await db.query('select * from cheque_books')).rows).toEqual([]);
+  });
+});
+
+it('keeps counterparties out of balances and books and suggests missing details without mutating them',async()=>{
+  const {media}=await inboxWithDrafts([],OWNER,'image');
+  await asService(db,()=>db.query("update media set ocr_text='رسید انتقال کارت ۶۰۳۷ ۹۹۰۰ ۰۰۰۰ ۱۲۳۴ شبا IR123456789012345678901234' where id=$1",[media]));
+  await asUser(db,OWNER,async()=>{
+    const external=async(type:string,card:string|null)=>one<{id:string}>(db,`insert into accounts
+      (ledger_id,name,kind,bank_name,ownership,holder_name,holder_person_id,card_number,account_number)
+      select $1,'external','bank','test',$2,full_name,id,$3,$4 from people where id=$5 returning id`,
+      [project,type,card,type==='owner'?'78941':null,crew]);
+    await expect(external('person',null)).rejects.toThrow();
+    const person=await external('person','6037990000001234');
+    const owner=await external('owner',null);
+    for(const a of [person,owner]){
+      expect((await db.query('select * from account_balances where account_id=$1',[a.id])).rows).toEqual([]);
+      expect(await one(db,'select can_use_account($1,$2) ok',[a.id,project])).toEqual({ok:false});
+      await expect(db.query("insert into cheque_books(ledger_id,account_id,holder,first_no,last_no) values($1,$2,'external','10','19')",[project,a.id])).rejects.toThrow();
+    }
+    expect((await db.query('select file_id from bank_receipts($1)',[person.id])).rows).toEqual([{file_id:media}]);
+    expect(await one(db,'select suggested_iban from bank_suggestion($1)',[person.id])).toEqual({suggested_iban:'IR123456789012345678901234'});
+    expect(await one(db,'select iban from accounts where id=$1',[person.id])).toEqual({iban:null});
+    await db.query("update accounts set iban='IR123456789012345678901234' where id=$1",[person.id]);
+    expect((await db.query('select * from bank_suggestion($1)',[person.id])).rows).toEqual([]);
+  });
+});
+
+it('filters queue before paging, normalizes Persian digits and keeps wildcards literal',async()=>{
+  for(let i=0;i<6;i++)await inboxWithDrafts([{kind:'daily_note',fields:{body:'پروژه کیان 42 ردیف '+i}}]);
+  await asUser(db,OWNER,async()=>{
+    const page=async(args:object)=>one<{n:number}>(db,"select jsonb_array_length(dossier($1,$2)->'items') n",[project,JSON.stringify({action:'queue',filter:'ready',term:'كيان ۴۲',...args})]);
+    expect((await page({preview:true})).n).toBe(5);
+    expect((await page({offset:5})).n).toBe(1);
+    expect((await page({term:'كيان %'})).n).toBe(0);
+    expect((await page({filter:'failed'})).n).toBe(0);
+  });
+  await asUser(db,STRANGER,async()=>{await expect(db.query("select dossier($1,$2)",[project,JSON.stringify({action:'queue',term:'کیان'})])).rejects.toThrow()});
 });

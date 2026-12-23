@@ -8,18 +8,22 @@ body:has(.shell),body:has(.loading){margin:0}
 .root h2{font-size:16px;font-weight:800}
 .root p,.root small,.loading p{color:var(--muted);white-space:pre-wrap}
 .root small{font-size:13px;display:block}
-.root strong,.root .danger{color:var(--neg)}
+.root strong,.root button.danger{color:var(--neg)}
+.root button.secondarySave[type=submit]{background:var(--glass-soft);color:var(--fg);border-color:var(--field-border);box-shadow:none}
 .root a{color:var(--accent-text)}
-.root :is(input,select,textarea,button:not(:where(:global(.btn)))){font:inherit;border:1px solid var(--field-border);border-radius:var(--r-sm);min-height:44px;max-width:100%;min-width:0;color:var(--fg);background:var(--glass-soft);padding:9px 14px}
+.root :is(input,textarea,button:not(:where(:global(.btn)))){font:inherit;border:1px solid var(--field-border);border-radius:var(--r-sm);min-height:44px;max-width:100%;min-width:0;color:var(--fg);background:var(--glass-soft);padding:9px 14px}
 .root option{color:var(--fg);background:var(--sheet-solid)}
-.root :is(input,select,textarea){width:100%}
+.root :is(input,textarea){width:100%}
 .root input::placeholder,.root textarea::placeholder{color:var(--muted)}
 .root input[type=checkbox]{width:18px;min-height:18px;accent-color:var(--accent-text)}
+.root label.radioChoice{display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer}
+.root input[type=radio]{width:20px;min-height:20px;accent-color:var(--accent-text)}
+.chequePhoto{display:block;max-width:100%;max-height:360px;border-radius:12px;object-fit:contain}
 .root textarea{min-height:112px;resize:vertical}
-.root :is(button,.primary),.row,.identity,.heading,.brand,.header,.tools,.notice{display:flex;align-items:center;gap:10px}
+.root :is(button,.primary),.row,.identity,.heading,.brand,.header,.tools{display:flex;align-items:center;gap:10px}
 .root :is(button,.primary){cursor:pointer;font-weight:600;justify-content:center;line-height:1.6;width:fit-content;font-size:14px;text-decoration:none}
 .root button:not(:global(.btn)):hover{background:var(--glass-hover);border-color:var(--glass-hi)}
-.root :is(button[type=submit],.primary){background:var(--accent);border:1px solid transparent;color:var(--accent-ink);min-height:44px;padding:10px 20px;border-radius:999px;box-shadow:0 8px 24px var(--accent-soft)}
+.root :is(button[type=submit],.primary){background:var(--accent);border:1px solid transparent;color:var(--accent-ink);min-height:44px;padding:10px 20px;border-radius:12px;box-shadow:var(--action-shadow,none)}
 .root button[type=submit]:hover{background:var(--accent);box-shadow:0 12px 30px var(--accent-soft)}
 .root button:disabled{cursor:not-allowed;opacity:.65}
 .root :is(button,.identity,.tools,.brand,.stamp) svg:not([width]){width:20px;height:20px;flex:none}
@@ -44,12 +48,12 @@ body:has(.shell),body:has(.loading){margin:0}
 .root .start .stamp svg{width:32px;height:32px}
 .start form{width:100%;margin-top:10px;text-align:start}
 .root .start button{width:100%}
-.root .directory{padding:0;gap:0;overflow:hidden}
+.root .directory{padding:0;gap:0;overflow:visible}
 .tools{padding:22px}
 .tools label{flex:1;position:relative}
 .root .tools input[type=search]{padding-inline-start:44px}
 .tools svg{position:absolute;inset-inline-start:14px;top:13px;color:var(--muted)}
-.tools select{width:auto}
+.tools :global(.form-control){width:auto}
 .cols,.root .contact{display:grid;grid-template-columns:minmax(0,2fr) minmax(100px,1fr) minmax(100px,1fr) 20px;align-items:center;text-align:start;gap:12px;padding:16px 24px}
 .cols{background:var(--glass-soft);font-size:13px;color:var(--muted);padding-block:10px}
 .root .contact{background:transparent;border:0;border-top:1px solid var(--glass-border);border-radius:0;width:100%;font-size:15px}
@@ -69,10 +73,10 @@ body:has(.shell),body:has(.loading){margin:0}
 .bot form{border-top:1px solid var(--glass-border);padding-top:20px}
 .bot form>label+div{margin-top:-9px}
 .secret{display:flex;gap:8px}
+.root .secret input{font-size:16px;min-width:0}
 .secret button{flex:none}
 .fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:12px}
-.progress,.notice{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:var(--sheet-solid);color:var(--fg);border:1px solid var(--glass-border);z-index:20;padding:10px 18px;border-radius:14px;width:max-content;max-width:90vw;box-shadow:0 8px 28px #0002}
-.notice button{cursor:pointer;background:none;border:none;color:var(--fg);min-height:36px;padding:4px}
+.progress{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:var(--sheet-solid);color:var(--fg);border:1px solid var(--glass-border);z-index:20;padding:10px 18px;border-radius:14px;width:max-content;max-width:90vw;box-shadow:0 8px 28px #0002}
 @media(max-width:850px){
   .header{height:68px;padding-inline:4%}
   .root .start{max-width:min(94%,510px);padding:28px 20px}
@@ -86,7 +90,7 @@ body:has(.shell),body:has(.loading){margin:0}
   .identity b,.root .contact{font-size:14px}
   .tools{padding:14px;flex-wrap:wrap}
   .tools label{flex-basis:100%}
-  .tools select{width:100%}
+  .tools :global(.form-control){width:100%}
   .root .primary{padding-inline:13px}
   .root{gap:16px}
   .root .bot .identity{flex-wrap:wrap}
@@ -95,8 +99,8 @@ body:has(.shell),body:has(.loading){margin:0}
 @media(max-width:310px){
   .root :is(section,article,fieldset,.dialog,.start),.root .tools,.root .header {padding:7px;gap:8px}
   .root :is(section,article,fieldset,label,.start) {grid-template-columns:minmax(0,1fr)}
-  .root :is(input,select,textarea,button,button[type=submit],.primary){padding-inline:5px;white-space:normal;max-width:100%;min-width:0}
-  .root :is(button,.heading,.identity,.secret,.header,.brand),.notice{flex-wrap:wrap;gap:5px;white-space:normal}
+  .root :is(input,textarea,button,button[type=submit],.primary){padding-inline:5px;white-space:normal;max-width:100%;min-width:0}
+  .root :is(button,.heading,.identity,.secret,.header,.brand){flex-wrap:wrap;gap:5px;white-space:normal}
   .root :is(.row,.identity,.heading,.secret,details,legend,summary,audio){min-width:0;max-width:100%}
   .root .contact{grid-template-columns:minmax(0,1fr);gap:6px}
   .root .contact > svg{display:none}
@@ -108,7 +112,41 @@ body:has(.shell),body:has(.loading){margin:0}
   .loading{padding:6px;overflow-wrap:anywhere}
   .loading .brand{flex-direction:column;white-space:normal}
 }
-.root .openItem{border-top:1px solid var(--line);padding:16px clamp(6px,2vw,24px);gap:10px}
+.reviewList>header{min-height:46px;padding:0 0 8px;border-bottom:1px solid var(--grid);margin-bottom:12px}
+.reviewList>header h2{font-size:14px;color:var(--muted)}
+.root.reviewGrid{container-type:inline-size;gap:10px}
+.reviewGrid>p{padding:8px 0}
+.root.reviewGrid .openItem{gap:0;grid-template-columns:minmax(0,1fr);padding:0;border:1px solid var(--field-border);border-radius:17px;background:var(--glass-soft)}
+.root .openItem button.reviewRow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.55fr) minmax(112px,.55fr) auto;align-items:center;width:100%;gap:18px;text-align:start;background:transparent;border:0;border-radius:16px;padding:12px 16px;line-height:1.7;transition:background-color .16s}
+.root .openItem button.reviewRow:hover{background:var(--glass-hover)}
+.root .openItem button.reviewRow[aria-expanded=true]{background:var(--glass-soft);box-shadow:inset -3px 0 var(--accent)}
+.root .openItem button.reviewRow:focus-visible{outline:2px solid var(--accent-text);outline-offset:-3px}
+.reviewGrid>.row{padding:12px 20px;border-top:1px solid var(--grid)}
+.reviewInfo{display:grid;min-width:0;gap:3px}
+.reviewInfo b,.reviewText{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.reviewInfo small{font-size:12px}
+.reviewText{font-size:13px;font-weight:500;color:var(--muted);-webkit-line-clamp:3}
+.reviewText b{display:block;color:var(--fg);font-size:14px}
+.reviewState,.reviewAction{display:inline-flex;align-items:center;gap:5px;font-size:13px;color:var(--accent-text)}
+.reviewState::before{content:'';width:7px;height:7px;flex:none;border-radius:50%;background:currentColor}
+.reviewAction{padding:5px 10px;border-radius:24px;background:var(--accent-soft);border:1px solid var(--field-border);font-weight:700}
+.reviewRow[aria-expanded=true] .reviewAction svg{transform:rotate(-90deg)}
+.reviewDetails{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;border-top:1px solid var(--line);padding:14px}
+@container (max-width:570px){
+  .root .openItem button.reviewRow{grid-template-columns:minmax(0,1fr) auto;padding:14px;gap:6px 12px}
+  .reviewText{grid-area:2/1/3/-1}
+  .reviewState{font-size:12px}
+  .reviewAction{justify-self:end}
+  .reviewState{grid-area:3/1}
+}
+@container (max-width:215px){
+  .root .openItem button.reviewRow{grid-template-columns:minmax(0,1fr);padding:5px}
+  .reviewAction,.reviewState{flex-wrap:wrap;max-width:100%;padding:2px}
+  .reviewDetails{padding:4px}
+}
+@media(min-width:311px) and (max-width:960px) and (min-height:480px) {
+  .progress{bottom:calc(76px + env(safe-area-inset-bottom))}
+}
 .root p.proposal,.root .openItem p{padding:0;margin-top:4px;font-size:14px;line-height:1.9}
 .root .openItem>div{min-width:0}
 
@@ -122,3 +160,61 @@ body:has(.shell),body:has(.loading){margin:0}
 .ask .answer[role=alert]{border-inline-start-color:var(--neg);color:var(--neg)}
 @media(min-width:760px){.root .ask form{grid-template-columns:minmax(0,1fr) auto;align-items:end}}
 @media(max-width:759px){.root .ask input{font-size:16px}.root .ask button[type=submit]{width:100%}}
+
+.root p.sendError{color:var(--neg);font-weight:600;line-height:1.8}
+
+.reviewResult{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;background:color-mix(in srgb,var(--pos) 9%,var(--glass));color:var(--fg);padding:4px 14px;border-radius:12px;font-size:14px;overflow-wrap:anywhere}
+.reviewResult button{display:grid;place-items:center;background:none;color:inherit;border:0;min-width:44px;min-height:44px;cursor:pointer}
+
+.reviewPreview { padding: clamp(10px, 2vw, 18px); min-width: 0; }
+
+.bankStack,.leaf{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;margin-top:16px;min-width:0}
+.root .bankRow{width:100%;justify-content:space-between;flex-wrap:wrap;text-align:start;padding:14px 18px;box-shadow:var(--action-shadow)}
+.leaf{position:relative;border:1px solid var(--field-border);border-inline-start:8px solid;border-radius:16px;padding:clamp(12px,3vw,28px);box-shadow:var(--shadow);overflow:hidden}
+.leaf:after{content:"";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(125deg,transparent 0 12px,currentColor 12px 13px);opacity:.035}
+.leaf>small:last-child{border-top:1px dashed var(--field-border);padding-top:12px}
+.root .bankStack button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink)}
+.bankStack label{min-width:0;max-width:100%}
+.root .dialog textarea{min-height:72px}
+
+.leaf bdi,.bankStack bdi{overflow-wrap:anywhere;unicode-bidi:isolate}
+.leaf .heading>*{min-width:0;max-width:100%}
+.leaf{min-height:285px;align-content:space-between}
+.bankStack>p{overflow-wrap:anywhere}
+
+.root :global(.form-control .dd-btn){width:100%;justify-content:space-between;font-weight:500;padding:8px 12px}
+.root :global(.form-control .dp-day){width:100%;min-height:36px;padding:0;background:none;border:0;font-weight:500}
+.root :global(.form-control .dp-day.sel),.root :global(.dp-modes button[aria-pressed=true]){background:var(--accent);color:var(--accent-ink)}
+.root :global(.form-control .dp-head button){padding:0;width:36px;min-height:36px}
+.root :global(.form-control .dd-search input){border:0;background:none;padding:4px;min-height:32px}
+.root .fields>label{align-content:start}
+.root .bankStack label{max-width:100%}
+
+.chequeComposer,.chequeGrid,.chequeInputs{display:grid;gap:16px;min-width:0;align-items:start}
+.chequeComposer,.chequeGrid{grid-template-columns:repeat(auto-fit,minmax(min(100%,410px),1fr))}
+.chequeInputs{grid-template-columns:minmax(0,1fr)}
+.facePreview{position:sticky;top:84px;min-width:0}
+.chequeEntry[data-expanded=true]{grid-column:1/-1}
+.chequeFace{
+  --stripe:var(--accent-text);
+  position:relative;isolation:isolate;display:grid;gap:16px;min-width:0;overflow:hidden;
+  grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere;color:var(--fg);
+  background:linear-gradient(125deg,var(--accent-soft),transparent 65%),var(--sheet-solid);
+  border:1px solid var(--field-border);border-inline-start:6px solid var(--stripe);
+  border-radius:18px;padding:clamp(14px,2vw,24px);box-shadow:var(--shadow)
+}
+.chequeFace[data-direction=received]{--stripe:light-dark(#236c88,#76c9dc);background:linear-gradient(125deg,color-mix(in srgb,var(--stripe) 12%,transparent),transparent 70%),var(--sheet-solid)}
+.chequeFace:before{position:absolute;content:"";z-index:-1;inset:0;pointer-events:none;background:repeating-radial-gradient(ellipse 135px 100px at 10% 7%,transparent 0 7px,var(--stripe) 8px 9px);mask-image:radial-gradient(ellipse 320px 240px at 10% 7%,black 20%,transparent 100%);opacity:.11}
+.facePreview .chequeFace>p{max-height:5em;overflow:auto}
+.faceHead{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;color:var(--stripe)}
+.faceHead b{font-size:16px}
+.faceHead>span{border:1px solid currentColor;font-size:12px;border-radius:20px;padding:3px 10px}
+.faceHead>span[data-status=bounced]{color:var(--neg)}
+.faceAmount{padding-block:4px}
+.faceAmount bdi{font-size:clamp(21px,2.3vw,30px);font-weight:800;font-variant-numeric:tabular-nums}
+.faceInfo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:0}
+.faceInfo dt{font-size:12px;color:var(--muted)}
+.faceInfo dd{margin:2px 0 0;font-weight:650}
+.chequeFace>small{border-top:1px dashed var(--field-border);padding-top:10px}
+@media(max-width:900px){.facePreview{position:static}}
+@media(max-width:360px){.faceInfo{grid-template-columns:1fr}}

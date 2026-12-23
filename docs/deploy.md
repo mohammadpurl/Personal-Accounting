@@ -100,13 +100,15 @@ location /api/internal/ingest {
 npm run bale-bot
 ```
 
-## ۲. رله (خارج از ایران)
+## ۲. رلهٔ اختیاری برای میزبانی مستقل
+
+در استقرار ابری Vercel و Supabase از [زمان‌بندی ابری](records.md) استفاده کنید. در آن حالت به اجرای محلی این بخش نیازی نیست.
 
 یک سرور کوچک با Node.js نسخهٔ ۲۲٫۹ یا بالاتر. پروژه را با `git clone` روی آن بیاورید و یک `.env.local` بسازید با این مقدارها:
 - نشانی سایت در ایران: `CORE_URL`
 - راز رله، همان مقداری که روی سایت است: `RELAY_SECRET`
 - کلید OpenAI: `OPENAI_API_KEY`
-- توکن ربات تلگرام، اگر ربات تلگرام می‌خواهید: `TELEGRAM_BOT_TOKEN`
+- اتصال تلگرام از بخش «ربات‌ها» انجام می‌شود. در میزبانی مستقل، پردازشگر دریافت پیام را با `npm run personal-bots` و تنظیمات [ربات شخصی](records.md) اجرا کنید.
 - مدل تبدیل ویس به متن، بعد از بخش ۳: `STT_MODEL` (تا آن موقع پیش‌فرض `gpt-transcribe`)
 - مدل فهمیدن پیام‌ها: `AI_MODEL` (پیش‌فرض `gpt-6-astra`؛ پیش از شروع مطمئن شوید با کلید شما در دسترس است)
 
@@ -159,3 +161,13 @@ npm run stt-eval -- samples/voices gpt-transcribe gpt-4o-transcribe gpt-4o-mini-
 
 **دیتابیس:** پشتیبان روزانهٔ رمزدار که با ایمیل فرستاده می‌شود آماده است. راه‌اندازی و بازگردانی‌اش در [backup.md](backup.md) آمده است.
 **فایل‌ها (Storage):** کد پشتیبان روزانهٔ رمزدار و افزایشی روی یک سرور دوم آماده و روی کامپیوتر آزمایش شده است. بعد از اینکه صاحب‌کار سرور دوم را خرید، برنامه‌نویس آن را راه می‌اندازد و یک بازگردانی آزمایشی روی سرور واقعی انجام می‌دهد؛ تا آن موقع دادهٔ واقعی وارد نکنید. راه‌اندازی و بازگردانی‌اش در [backup.md](backup.md#پشتیبان-روزانهٔ-فایلها-سرور-دوم) آمده است.
+
+## Performance settings
+
+Apply 20261110092600_search.sql before releasing the workspace. The financial search RPC uses the caller's row policies. Keep pg_trgm installed for the GIN indexes. The current deployment configuration targets pdx1 for the US West database. Recheck the region if the database moves.
+
+STATIC_CDN_ORIGIN is optional. Only point it at a trusted origin serving the same build's /_next/static assets. Keep authenticated API responses and archive files private. Vercel builds include Speed Insights. Enable collection on the project and verify a page sample after release. For standalone tracing set OTEL_EXPORTER_OTLP_ENDPOINT and check the supabase.* spans with db.slow=true. Never disable TLS verification.
+
+Set NEXT_PUBLIC_REPORT_AI=1 at build time and REPORT_AI_MODEL plus OPENAI_API_KEY at runtime to enable opt-in streamed explanations. This sends the report answer to OpenAI on a separate user action. The main financial answer stays deterministic. If both UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN are set, completed explanations including possible financial data are cached for 120 seconds. Use a private, approved Redis instance. Every request reads the report with current user credentials before consulting the cache. The ten-second per-user throttle is local to each process. Use a shared quota before scaling this paid endpoint.
+
+With a production build running at 127.0.0.1 on port 3001, run node --env-file=.env --env-file=.env.local scripts/check-speed.mjs from the repository root. This is a simulated mobile test with intercepted API calls. It does not measure production SQL, network latency to Supabase or the AI provider.

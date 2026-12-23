@@ -1,5 +1,6 @@
 import {labels,type Card,summary,type Dossier,type Named,type RecordItem} from './dossier';
 import {toLatinDigits} from './money';
+import {chequeQuestions,chequeText} from './cheque';
 
 function name(list:Named[],id:unknown){
   return list.find(x=>x.id===id)?.name || 'نامشخص';
@@ -32,6 +33,7 @@ export function parseCorrection(text:string,i:RecordItem,d:Dossier){
     ...(match[7]?{settles:match[7]==='تسویه بدهی'}:{})};
 }
 export function preview(i:RecordItem,d:Dossier){
+  if(i.cards.length===1&&i.cards[0].kind==='cheque')return chequeText(i.cards[0],d);
   return moneyText(i,d)||i.cards.map(c=>summary(c,d)).join('\n');
 }
 export function projectAllowed(c:Card){
@@ -65,7 +67,7 @@ export function approvable(i:RecordItem,d:Dossier){
     case 'stage_progress': return !!f.stage_id&&f.progress_pct!=null&&Number(f.progress_pct)>=0&&Number(f.progress_pct)<=100;
     case 'work_log': return positive(f.headcount)&&positive(f.wage_rial)&&!!f.work_date&&(!f.paid||account(f.account_id));
     case 'transfer': return positive(f.amount_rial)&&!!f.occurred_on&&account(f.from_account_id)&&account(f.to_account_id)&&f.from_account_id!==f.to_account_id;
-    case 'cheque': return positive(f.amount_rial)&&!!f.due_date&&['issued','received'].includes(String(f.direction))&&account(f.account_id);
+    case 'cheque': return !chequeQuestions(c,d).length&&(!f.account_id||account(f.account_id));
     default:return false;
   }
 }

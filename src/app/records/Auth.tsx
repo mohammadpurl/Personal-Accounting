@@ -2,6 +2,7 @@
 
 import { useRef, useState, type FormEvent } from 'react';
 import type { AuthError, SupabaseClient } from '@supabase/supabase-js';
+import { ThemeSwitch } from '@/components/shell-frame';
 import { Icon } from '@/components/ui';
 import { toLatinDigits } from '@/lib/money';
 import s from './Auth.module.css';
@@ -172,7 +173,7 @@ export default function Auth({ db, recovery, onRecovered }: Props) {
   return <main className={s.page}>
     <div className={s.shell}>
       <section className={s.content} aria-labelledby="auth-title">
-        <div className={s.brand}><span><Icon name="folder"/></span>دفتر پروژه</div>
+        <div className={s.brand}><span><Icon name="folder"/></span>دفتر پروژه<ThemeSwitch /></div>
         <h1 id="auth-title" ref={heading} tabIndex={-1}>{title}</h1>
         <p className={s.lead}>{lead}</p>
         {(checkingMail||step==='otp')&&<p className={s.address}><bdi dir="ltr">{checkingMail?email:phone}</bdi></p>}

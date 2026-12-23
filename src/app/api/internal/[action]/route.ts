@@ -5,7 +5,7 @@ import { NextResponse } from 'next/server';
 import { matches, plausible, remember } from '@/server/signing';
 import { serverDb } from '@/server/db';
 import {
-  channelOf, claim, claimNotify, failJob, finishNotify, heartbeat, ingest, isLinked, jobFile, link, MAX_FILE_BYTES, MAX_FILES,
+  claim, claimNotify, failJob, finishNotify, heartbeat, ingest, isLinked, jobFile, link, MAX_FILE_BYTES, MAX_FILES,
   saveExtraction, saveTranscript, type Caller, type IncomingFile, type MediaKind,
 } from '@/server/pipeline';
 
@@ -68,7 +68,9 @@ export async function POST(req: Request, ctx: { params: Promise<{ action: string
   let caller: Caller | null;
   try { caller = who('POST', new URL(req.url).pathname, raw, req.headers); } catch (e) { console.error(e); return bad(500, 'misconfigured'); }
   if (!caller) return bad(401, 'unsigned');
-  const channel = channelOf(caller);
+  if (caller === 'relay' && !['claim','heartbeat','transcript','extraction','fail'].includes(action))
+    return bad(403, 'not allowed');
+  const channel = 'bale';
   try {
     if (action === 'ingest') {
       const form = await new Request(req.url, { method: 'POST', body: Buffer.from(raw), headers: req.headers }).formData();
