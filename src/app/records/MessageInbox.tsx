@@ -49,10 +49,11 @@ function Destinations({item,data}:{item:RecordItem;data:Dossier}){
 type Props={
   data?:Dossier;pinned?:RecordItem;error:boolean;busy:boolean;filters:Filters;offset:number;selected:string;
   change:(next:Filters,page?:number)=>void;choose:(id:string)=>Promise<boolean>;
+  toolbar:ReactNode;
   refresh:()=>void;register:(item:RecordItem)=>void;editing:string;
   render:(item:RecordItem,data:Dossier)=>ReactNode;
 };
-export default function MessageInbox({data,pinned,error,busy,filters,offset,selected,change,choose,refresh,register,editing,render}:Props){
+export default function MessageInbox({toolbar,data,pinned,error,busy,filters,offset,selected,change,choose,refresh,register,editing,render}:Props){
   const [query,setQuery]=useState(filters.term);
   const rows=data?.items.slice(0,20)||[];
   const selectedItem=rows.find(i=>i.id===selected)||(pinned?.id===selected?pinned:undefined);
@@ -79,6 +80,7 @@ export default function MessageInbox({data,pinned,error,busy,filters,offset,sele
     });
   }
   return <div className={s.inbox}>
+    <div className={s.controls}>
     <div className={s.filters} role="group" aria-label="فیلتر پیام‌ها">
       <div className="form-control" data-field="day" data-range={!!filters.end_day}>
         <DatePicker title="تاریخ دریافت پیام · به وقت تهران" today={todayTehran()} placeholder="همهٔ روزها"
@@ -92,6 +94,8 @@ export default function MessageInbox({data,pinned,error,busy,filters,offset,sele
       <button type="button" aria-pressed={!filters.end_day&&filters.day===todayTehran()} disabled={busy}
         onClick={()=>change({...filters,day:!filters.end_day&&filters.day===todayTehran()?'':todayTehran(),end_day:''})}>امروز</button>
       {active&&<button disabled={busy} onClick={reset}>پاک کردن فیلترها</button>}
+    </div>
+      {toolbar}
     </div>
     {error&&<div role="alert">دریافت پیام‌ها ممکن نشد. <button onClick={refresh}>تلاش دوباره</button></div>}
     <div className={s.split} data-selected={!!selectedItem}>
@@ -127,7 +131,7 @@ export default function MessageInbox({data,pinned,error,busy,filters,offset,sele
       </div>
       {item&&data&&current?<article ref={detail} key={item.id} id={'inbox-'+item.id} tabIndex={-1} className={s.detail}>
         <header className={s.top}>
-          <button className={s.back} onClick={()=>select('')} disabled={busy}><Icon name="right"/>فهرست پیام‌ها</button>
+          <button className={s.back} aria-label="فهرست پیام‌ها" title="فهرست پیام‌ها" onClick={()=>select('')} disabled={busy}><Icon name="right"/></button>
           <div><h2>{current.title}</h2><small>{current.channel} · {formatJalali(dayOf(item))} · {current.clock}</small></div>
           <span data-state={item.status}>{current.status}</span>
         </header>

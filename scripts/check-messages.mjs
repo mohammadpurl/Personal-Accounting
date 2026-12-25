@@ -22,6 +22,13 @@ async function check(browser,width,height,mobile){
   const project='ساختمان نسترن';
   const errors=[];
   p.on('pageerror',e=>errors.push(e.message));
+  // Six seconds of silent PCM. The Persian transcript is a separate display fixture.
+  const wav=Buffer.alloc(44+6*8000,128);
+  wav.write('RIFF');wav.writeUInt32LE(wav.length-8,4);wav.write('WAVEfmt ',8);
+  wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);
+  wav.writeUInt32LE(8000,24);wav.writeUInt32LE(8000,28);wav.writeUInt16LE(1,32);wav.writeUInt16LE(8,34);
+  wav.write('data',36);wav.writeUInt32LE(wav.length-44,40);
+  let failVoice=true;
   const items=[
     ['telegram','ready','','تصویر فیش واریزی خرید مصالح، برای آقای محمدی','image'],
     ['web','confirmed','cheque','چک دریافتی بابت قسط دوم قرارداد','image'],
@@ -32,7 +39,7 @@ async function check(browser,width,height,mobile){
     ['telegram','rejected','','فایل تکراری','document']
   ].map(([channel,status,kind,text,media],i)=>({
     id:crypto.randomUUID(),channel,status,text,date:new Date(Date.UTC(2026,11,i<3?25:24,12-i,28)).toISOString(),revision:'a',
-    files:[{id:crypto.randomUUID(),kind:media,duplicate:false}],
+    files:[{id:crypto.randomUUID(),kind:media,duplicate:false,transcript:i===2?'این تست دوم است.':undefined}],
     cards:kind?[{id:crypto.randomUUID(),kind,fields:{person_id:person,description:text,...(kind==='payment'?{account_id:bank,amount_rial:'12000000'}:{})},guess_reason:{},
       result:{created:[{table:kind==='payment'?'transactions':kind==='cheque'?'cheques':'documents',id:crypto.randomUUID()}]}}]:[]
   }));
@@ -44,8 +51,15 @@ async function check(browser,width,height,mobile){
     if(url.origin===origin)return route.fulfill({json:{billing:'platform',configured:true,model:'gpt-5.4-mini'}});
     if(url.origin!==backend.origin)return route.abort();
     const path=url.pathname.split('/').pop();
+    if(path==='sample.png')return route.fulfill({contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64')});
+    if(path==='sample.wav')return route.fulfill({body:wav,contentType:'audio/wav'});
     if(path==='dossier'){
       const body=req.postDataJSON();
+      if(body.p_request.action==='file'){
+        if(items.some(i=>i.files.some(f=>f.id===body.p_request.id&&f.kind==='image')))return route.fulfill({json:'demo/sample.png'});
+        if(failVoice){failVoice=false;return route.fulfill({status:400,json:{message:'fixture'}})}
+        return route.fulfill({json:'demo/sample.wav'});
+      }
       if(body.p_ledger!==ledger)errors.push('ledger mismatch');
       const q=body.p_request;calls.push(q);
       if(q.action==='restore_rejected'){
@@ -76,6 +90,23 @@ async function check(browser,width,height,mobile){
     await row(0).waitFor({timeout:20000});
     await p.waitForTimeout(4500);
     await shot('list');
+    await click(row(2));
+    const voice=p.locator('article:visible');
+    await voice.getByText('این تست دوم است.',{exact:true}).waitFor();
+    await click(voice.getByRole('button',{name:'تلاش دوباره برای پخش'}));
+    await voice.locator('time').filter({hasText:'۰۰:۰۶'}).waitFor();
+    assert(await voice.locator('audio').evaluate(el=>el.paused));
+    await click(voice.getByRole('button',{name:'پخش ویس'}));
+    await p.waitForFunction(()=>document.querySelector('article audio')?.currentTime>0);
+    await click(voice.getByRole('button',{name:'مکث ویس'}));
+    await voice.locator('time').filter({hasText:'۰۰:۰۶'}).waitFor();
+    const slider=voice.getByRole('slider');
+    assert((await slider.boundingBox()).width>35);
+    await shot('voice');
+    const download=p.waitForEvent('download');
+    await click(voice.getByRole('button',{name:'دانلود ویس'}));
+    assert.equal(await (await download).failure(),null);
+    if(mobile)await click(button('فهرست پیام‌ها'));
     await click(row(3));
     const detail=p.locator('article:visible');
     await detail.getByText('محل ثبت').waitFor();

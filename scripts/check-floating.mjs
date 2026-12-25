@@ -20,6 +20,7 @@ async function check(browser,width,height,mobile){
   const [ledger,id,person,bank,file,draft]=Array.from({length:6},()=>crypto.randomUUID());
   const item={id,revision:'a',channel:'web',status:'ready',date:new Date().toISOString(),text:'رسید آزمایشی',
     files:[{id:file,kind:'image',duplicate:false}],cards:[]};
+  const followup={...item,id:crypto.randomUUID(),text:'پیام دوم بدون انتظار',files:[]};
   const project='دفتر آزمایشی';
   const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64');
   const confirmations=[],drafts=[],rejections=[];
@@ -34,6 +35,7 @@ async function check(browser,width,height,mobile){
       const form=await new Response(req.postDataBuffer(),{headers:{'content-type':req.headers()['content-type']}}).formData();
       attempts.push(form);
       if(attempts.length===1)return route.fulfill({status:503,json:{}});
+      if(form.get('text')===followup.text)return route.fulfill({json:{id:followup.id}});
       uploaded=true;
       return route.fulfill({json:{id:item.id}});
     }
@@ -63,7 +65,7 @@ async function check(browser,width,height,mobile){
       uploaded=false;
       return route.fulfill({json:{ok:true}});
     }
-    if(path==='dossier'&&body.p_request.action==='queue'&&!body.p_request.preview&&enabled&&uploaded&&++polls===2){
+    if(path==='dossier'&&body.p_request.action==='messages'&&body.p_request.item_id===item.id&&enabled&&uploaded&&++polls===2){
       item.status='ready';
       item.revision='d';
       item.cards=[{id:crypto.randomUUID(),kind:'payment',fields:{amount_rial:'450000',account_id:bank,person_id:person,
@@ -73,7 +75,7 @@ async function check(browser,width,height,mobile){
       transactions:[{id,amount_rial:confirmations.length?'123456':'10000',occurred_on:'2026-11-02',description:confirmations.length?'رسید تأییدشده':'دریافت از مشتری'}],
       project_work:{tasks:[],progress:[],balances:[],stock:[],due:[]},
       dossier:{project,people:[{id:person,name:'مشتری نمونه'}],accounts:[{id:bank,name:'حساب نمونه'}],
-        entries:[],stages:[],items:uploaded?[item]:[]}};
+        entries:[],stages:[],items:body.p_request?.item_id===followup.id?[followup]:uploaded?[item]:[]}};
     return route.fulfill({json:data[path]??[],headers:{'content-range':'0-0/1','access-control-expose-headers':'Content-Range'}});
   });
   const click=loc=>mobile?loc.tap():loc.click();
@@ -139,6 +141,11 @@ async function check(browser,width,height,mobile){
     await click(button('ارسال پیام'));
     await dialog.getByText(/خطا در دریافت پیام/).waitFor();
     await click(button('ارسال پیام'));
+    const photo=dialog.getByRole('img',{name:/تصویر پیوست/});
+    await photo.waitFor();
+    await photo.evaluate(el=>el.decode());
+    assert.equal(await dialog.getByText('fixture.png').count(),0);
+    await click(button('انتخاب نوع و ثبت'));
     await click(button('رسید دریافت وجه'));
     assert.equal(attempts.length,2);
     assert(attempts[0].get('upload'));
@@ -161,7 +168,7 @@ async function check(browser,width,height,mobile){
     await snapshot('review');
     assert.equal(confirmations.length,0);
     await click(button('تأیید و ثبت'));
-    await click(button('پیام جدید'));
+    await dialog.getByText('در مقصد انتخاب‌شده ثبت شد.').waitFor();
     await p.locator('.home-columns').getByText('رسید تأییدشده').waitFor({state:'attached'});
     assert.equal(confirmations.length,1);
     assert.equal(confirmations[0].id,id);
@@ -176,19 +183,50 @@ async function check(browser,width,height,mobile){
       files:[{id:crypto.randomUUID(),kind:'voice',duplicate:false}]});
     await p.reload();
     await click(launch);
+    await dialog.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
+    const mic=await button('ضبط ویس').boundingBox();
     await click(button('ضبط ویس'));
     await p.waitForFunction(()=>document.querySelector('[data-phase=live] time')?.textContent==='۰۰:۰۱');
+    const stop=await button('توقف ضبط').boundingBox();
+    assert(mic&&stop&&Math.abs(mic.x-stop.x)<1&&Math.abs(mic.y-stop.y)<1&&stop.width===44&&stop.height===44,JSON.stringify({mic,stop}));
+    await snapshot('live');
     assert(await button('ارسال پیام').isDisabled());
     assert(await button('کوچک کردن دستیار').isDisabled());
     await click(button('توقف ضبط'));
-    await dialog.locator('[data-phase=idle] audio').waitFor();
+    await button('پخش پیش‌نمایش').waitFor();
+    await snapshot('preview');
+    await click(button('پخش پیش‌نمایش'));
+    await click(button('مکث پیش‌نمایش'));
+    await click(button('حذف ویس'));
+    assert(await button('ارسال پیام').isDisabled());
+    await click(button('ضبط ویس'));
+    await p.waitForFunction(()=>document.querySelector('[data-phase=live] time')?.textContent==='۰۰:۰۱');
+    await click(button('توقف ضبط'));
+    await button('پخش پیش‌نمایش').waitFor();
     await layout();
     await click(button('ارسال پیام'));
     await dialog.getByText('در حال بررسی پیام…').waitFor();
+    await click(button('پخش ویس'));
+    await p.waitForFunction(()=>document.querySelector('[data-turn] audio')?.currentTime>0);
+    assert.equal(await message.inputValue(),'');
+    assert(await button('ضبط ویس').isEnabled());
+    await message.fill(followup.text);
+    await click(button('ارسال پیام'));
+    const second=dialog.locator('[data-turn="'+followup.id+'"]');
+    await second.getByText(followup.text).waitFor();
+    await message.fill('پیش‌نویس سوم');
+    await button('بررسی پیشنهاد هوش مصنوعی').waitFor({timeout:20000});
+    assert.equal(await message.inputValue(),'پیش‌نویس سوم');
+    assert.equal(await dialog.locator('[data-turn]').count(),2);
+    assert(await message.evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight));
+    await snapshot('conversation');
+    await click(button('بررسی پیشنهاد هوش مصنوعی'));
     await button('تأیید و ثبت').waitFor({timeout:20000});
     await layout();
     assert(polls>=2);
-    assert.equal(attempts.length,3);
+    assert.equal(attempts.length,4);
+    assert.equal(attempts[3].get('text'),followup.text);
+    assert.equal(attempts[3].getAll('files').length,0);
     const voice=attempts[2];
     assert.equal(voice.get('ai'),'true');
     assert.equal(voice.get('ledger'),ledger);
@@ -205,6 +243,8 @@ async function check(browser,width,height,mobile){
     await click(remove);
     await click(confirm.getByRole('button',{name:'حذف پیش‌نویس'}));
     await dialog.getByText('پیش‌نویس از صف بررسی حذف شد.').waitFor();
+    assert.equal(await message.inputValue(),'پیش‌نویس سوم');
+    assert(await second.isVisible());
     assert.deepEqual(rejections,[{action:'reject',id:item.id,revision:item.revision}]);
     assert.equal(confirmations.length,1);
     assert.equal(drafts.length,1);

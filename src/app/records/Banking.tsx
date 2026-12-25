@@ -1,4 +1,6 @@
 'use client';
+import {includesFa} from '@/lib/text';
+import {NameSearch} from './RecordTabs';
 import {useToast} from '@/components/ui';
 import {FormDropdown} from '@/components/form-controls';
 import {useEffect,useRef,useState,type ReactNode} from 'react';
@@ -43,9 +45,9 @@ export function Modal({title,close,locked=false,children}:{title:string;close:()
   </dialog>
 }
 
-function AccountForm({db,ledger,people,close,done,bankOnly=false,existing,personId}:Project&{personId?:string;existing?:Account;people:Named[];close:()=>void;done:(account:Account)=>void;bankOnly?:boolean}){
+function AccountForm({db,ledger,people,close,done,bankOnly=false,existing,personId,partners}:Project&{partners?:boolean;personId?:string;existing?:Account;people:Named[];close:()=>void;done:(account:Account)=>void;bankOnly?:boolean}){
   const [bank,setBank]=useState(true);
-  const [ownership,setOwnership]=useState<Ownership>(personId?'person':existing?.ownership||'own');
+  const [ownership,setOwnership]=useState<Ownership>(personId||partners?'person':existing?.ownership||'own');
   const [person,choose]=useState(personId||existing?.holder_person_id||'');
   const selected=ownership==='person'?people.find(p=>p.id===person):undefined;
   const [saving,save]=useState(false);
@@ -97,17 +99,17 @@ function AccountForm({db,ledger,people,close,done,bankOnly=false,existing,person
   </Modal>
 }
 
-function AccountDetails({db,account:a,close,download,edit,notice}:{notice:string;edit:(proposal?:Account)=>void;db:SupabaseClient;account:Account;close:()=>void;download:(id:string)=>Promise<void>}){
+function AccountDetails({db,ledger,account:a,close,download,edit,notice}:{ledger:string;notice:string;edit:(proposal?:Account)=>void;db:SupabaseClient;account:Account;close:()=>void;download:(id:string)=>Promise<void>}){
   const [movements,setMovements]=useState<{id:string;occurred_on:string;description:string;amount_rial:string;tracking_no:string|null}[]|null>();
   const [page,paginate]=useState(0);
   useEffect(()=>{
     const controller=new AbortController();
     db.from('transactions').select('id,occurred_on,description,amount_rial::text,tracking_no')
-      .eq(a.ownership==='person'?'destination_account_id':'account_id',a.id).is('voided_at',null)
+      .eq('ledger_id',ledger).eq(a.ownership==='person'?'destination_account_id':'account_id',a.id).is('voided_at',null)
       .order('occurred_on',{ascending:false}).order('id').range(page*10,page*10+10).abortSignal(controller.signal)
       .then(({data,error})=>{if(!controller.signal.aborted)setMovements(error?null:data)});
     return ()=>controller.abort();
-  },[db,a,page]);
+  },[db,ledger,a,page]);
   const [suggestion,suggest]=useState<Account>();
   const [files,setFiles]=useState<Receipt[]|null>();
   const [missing,setMissing]=useState(false);
@@ -152,48 +154,56 @@ function AccountDetails({db,account:a,close,download,edit,notice}:{notice:string
   </Modal>
 }
 
-function useAccounts(db:SupabaseClient,ledger:string,personId?:string){
+function useAccounts(db:SupabaseClient,ledger:string,personId?:string,partners=false){
   const [accounts,set]=useState<Account[]|null>();
   const [tick,retry]=useState(0);
   useEffect(()=>{
     let active=true;
-    const query=db.from('accounts').select(accountColumns).eq('ledger_id',ledger).is('archived_at',null);
-    const scoped=personId
-      ?query.eq('ownership','person').eq('holder_person_id',personId).eq('kind','bank')
-      :query.neq('ownership','person');
-    scoped.order('name')
-      .then(({error,data})=>{if(active)set(error?null:data)});
+    async function load(){
+      const all:Account[]=[];
+      while(active){
+        const query=db.from('accounts').select(accountColumns).eq('ledger_id',ledger).is('archived_at',null);
+        const scoped=personId
+          ?query.eq('ownership','person').eq('holder_person_id',personId).eq('kind','bank')
+          :partners?query.eq('ownership','person'):query.neq('ownership','person');
+        const {error,data}=await scoped.order('name').order('id').range(all.length,all.length+499);
+        if(!active)return;
+        if(error)return set(null);
+        all.push(...data);
+        if(data.length<500)return set(all);
+      }
+    }
+    void load();
     return ()=>{active=false};
-  },[db,ledger,tick,personId]);
+  },[db,ledger,tick,personId,partners]);
   return {accounts,reload:()=>retry(x=>x+1)};
 }
 
-export function PersonAccounts({db,ledger,person}:Project&{person:string}){
-  const {accounts,reload}=useAccounts(db,ledger,person);
-  const linked=accounts;
-  return <><h2>حساب‌های بانکی</h2>
-    {accounts===null?<button onClick={reload}>دریافت دوباره حساب‌ها</button>:!linked?<small>در حال دریافت…</small>:!linked.length?<small>حسابی به این شخص متصل نیست.</small>:
-      linked.map(a=><div key={a.id}><b>{a.bank_name}</b><Numbers account={a}/></div>)}
-  </>;
-}
-
-export function Accounts({db,ledger,people,download,refresh,personId}:Project&{personId?:string;people:Named[];download:(id:string)=>Promise<void>;refresh:()=>void}){
-  const {accounts,reload}=useAccounts(db,ledger,personId);
+export function Accounts({db,ledger,people,download,refresh,personId,partners,openPerson}:Project&{partners?:boolean;openPerson?:(id:string)=>void;personId?:string;people:Named[];download:(id:string)=>Promise<void>;refresh:()=>void}){
+  const {accounts,reload}=useAccounts(db,ledger,personId,partners);
+  const [term,filter]=useState('');
+  const holders=new Map(people.map(p=>[p.id,p]));
+  const visible=accounts?.filter(a=>includesFa([a.name,a.bank_name,a.holder_name,holders.get(a.holder_person_id||'')?.name].join(' '),term.trim()));
   const [notice,notify]=useState("");
   const [creating,create]=useState(false);
   const [selected,select]=useState<Account>();
   const [proposal,propose]=useState<Account>();
   return <section className="glass panel">
-    <div className={s.heading}><h2>{personId?"حساب‌های بانکی شخص":"حساب‌های پروژه"}</h2><button className="btn primary" onClick={()=>create(true)}>＋ حساب جدید</button></div>
-    {!personId&&<small>حساب‌های اشخاص در پروندهٔ هر شخص نمایش داده می‌شوند.</small>}
+    <div className={s.heading}><h2>{personId?"حساب‌های بانکی شخص":partners?"حساب‌های اشخاص":"حساب‌های پروژه"}</h2><button className="btn primary" onClick={()=>create(true)}>＋ حساب جدید</button></div>
+    {!personId&&<NameSearch label="جست‌وجوی نام صاحب حساب یا بانک" value={term} change={filter}/>}
     <div className={s.bankStack}>
       {accounts===null?<button onClick={reload}>دریافت حساب‌ها ناموفق بود · تلاش دوباره</button>:!accounts?<p>در حال دریافت…</p>:!accounts.length?<p>هنوز حسابی ثبت نشده است.</p>:
-        accounts.map(a=><button className={s.bankRow} key={a.id} onClick={()=>select(a)}>
+        !visible?.length?<p role="status">حسابی با این نام پیدا نشد.</p>:visible.map(a=>{
+          const holder=holders.get(a.holder_person_id||'');
+          return <div className={s.linkedAccount} key={a.id}><button className={s.bankRow} onClick={()=>select(a)}>
           <b>{a.bank_name||a.name}</b><span>{a.holder_name}<small>{a.kind==='bank'&&ownershipLabels[a.ownership]}</small></span><bdi dir="ltr">{identifier(a)?'•••• '+fa(identifier(a).slice(-4)):a.kind==='cash'?'نقدی':''}</bdi><small>جزئیات و رسیدها ‹</small>
-        </button>)}
+        </button>
+        {personId&&<Numbers account={a}/>}
+        {partners&&holder&&openPerson&&<button className={s.ghost} onClick={()=>openPerson(holder.id)}>پروندهٔ {holder.name} · {holder.role||holder.id.slice(0,8)} ‹</button>}
+        </div>})}
     </div>
-    {creating&&<AccountForm personId={personId} bankOnly={!!personId} existing={proposal||selected} {...{db,ledger,people}} close={()=>{create(false);propose(undefined)}} done={a=>{notify(selected?"تغییرات حساب ذخیره شد":a.ownership==="person"?"حساب در پروندهٔ شخص ثبت شد":"حساب ثبت شد");create(false);propose(undefined);reload();refresh();select(a)}}/>}
-    {selected&&!creating&&<AccountDetails notice={notice} edit={value=>{notify("");propose(value);create(true)}} account={selected} db={db} close={()=>{notify("");select(undefined)}} download={download}/>}
+    {creating&&<AccountForm partners={partners} personId={personId} bankOnly={!!personId||partners} existing={proposal||selected} {...{db,ledger,people}} close={()=>{create(false);propose(undefined)}} done={a=>{notify(selected?"تغییرات حساب ذخیره شد":a.ownership==="person"?"حساب در پروندهٔ شخص ثبت شد":"حساب ثبت شد");create(false);propose(undefined);reload();refresh();select(a)}}/>}
+    {selected&&!creating&&<AccountDetails ledger={ledger} notice={notice} edit={value=>{notify("");propose(value);create(true)}} account={selected} db={db} close={()=>{notify("");select(undefined)}} download={download}/>}
   </section>
 }
 

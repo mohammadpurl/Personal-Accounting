@@ -42,6 +42,7 @@ async function check(browser,width,height,mobile){
     }
     const path=url.pathname.split('/').pop();
     const body=req.method()==='POST'?req.postDataJSON():{};
+    if(path==='products')return route.fulfill({json:req.method()==='POST'?{...body,id:'new-brick'}:[{id:'brick',name:'آجر',unit:'عدد',slug:'brick'}]});
     if(path==='dossier'&&body.p_request.action==='file'){
       assert.equal(body.p_request.id,file);
       return route.fulfill({json:ledger+'/inbox/preview.png'});
@@ -116,12 +117,11 @@ async function check(browser,width,height,mobile){
     const amount=article.locator('input[name="'+draft+'amount_rial"]');
     await edit.or(amount).first().waitFor();
     if(!await amount.isVisible())await click(edit);
-    const preview=article.getByText(/مشاهدهٔ تصویر پیوست/);
-    await click(preview);
     const image=article.getByRole('img',{name:/تصویر پیوست/});
     await image.waitFor();
     await image.evaluate(node=>node.decode());
-    await click(preview);
+    await click(image);
+    await p.getByRole('button',{name:'بستن تصویر'}).click();
     assert(!enabled&&uploaded);
     assert.deepEqual(attempts,Array(2).fill({p_ledger:ledger,p_id:id,p_kind:'receipt'}));
     await checkLayout();
@@ -150,8 +150,18 @@ async function check(browser,width,height,mobile){
     await article.locator('input[name="'+draft+'title"]').fill('خرید مصالح');
     await pick(article.locator('[data-field=person] button'),person);
     await click(article.getByRole('button',{name:'افزودن ردیف'}));
-    const fields=article.locator('fieldset fieldset input');
-    for(const [i,value] of ['آجر','۲','عدد','۱۰۰','۲۰۰'].entries())await fields.nth(i).fill(value);
+    if(mobile){
+      await click(article.getByRole('button',{name:/کالای جدید/}));
+      const modal=p.getByRole('dialog',{name:'کالای جدید'});
+      await modal.getByLabel('نام کالا').fill('آجر');
+      await modal.locator('[name=unit]').fill('عدد');
+      await click(modal.getByRole('button',{name:'ذخیره کالا'}));
+      await modal.waitFor({state:'detached'});
+    }else await pick(article.locator('[data-field="'+draft+'-product-0"] button'),'brick');
+    const fields=article.locator('fieldset fieldset input:not(.control-proxy)');
+    assert.equal(await fields.nth(0).inputValue(),'آجر');
+    assert.equal(await fields.nth(2).inputValue(),'عدد');
+    for(const [i,value] of [[1,'۲'],[3,'۱۰۰'],[4,'۲۰۰']])await fields.nth(i).fill(value);
     await article.locator('input[name="'+draft+'total"]').fill('۲۰۰');
     await checkLayout();
     await click(article.getByRole('button',{name:'تأیید و ثبت'}));

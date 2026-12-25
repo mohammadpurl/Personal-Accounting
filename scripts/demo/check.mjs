@@ -1,0 +1,68 @@
+import {chromium} from 'playwright-core';
+import assert from 'node:assert/strict';
+
+const url='http://127.0.0.1:3012';
+const browser=await chromium.launch({channel:'chrome',args:['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream']});
+try{
+  for(const width of [1350,390]){
+    const page=await browser.newPage({viewport:{width,height:844},isMobile:width===390,hasTouch:width===390});
+    const issues=[];
+    page.on('request',r=>{if(/^https?:/.test(r.url())&&!r.url().startsWith(url+'/'))issues.push(r.url().split('?')[0])});
+    page.on('pageerror',e=>issues.push(e.message));
+    page.setDefaultTimeout(5000);
+    const button=name=>page.getByRole('button',{name,exact:true});
+    await page.goto(url+'/transactions');
+    await page.getByRole('tab',{name:'حساب‌های اشخاص'}).click();
+    await page.getByRole('button',{name:/بانک آزمایشی.*جزئیات/}).click();
+    const download=page.waitForEvent('download');
+    await page.getByRole('button',{name:/دریافت رسید/}).click();
+    assert.equal(await (await download).failure(),null);
+    await page.goto(url+'/people');
+    await page.getByRole('button',{name:/رضا محمدی.*اجرای سقف/}).click();
+    await page.getByRole('tab',{name:'کارکرد'}).click();
+    await page.locator('article').filter({hasText:'اجرای سقف'}).waitFor();
+    await page.goto(url+'/cheques');
+    await page.getByRole('tab',{name:'چک‌های دریافتی'}).click();
+    await button('مشاهده و ویرایش').click();
+    await button('نمایش تصویر ذخیره‌شده').click();
+    await page.waitForFunction(()=>document.querySelector('img[src^="blob:"]')?.naturalWidth===900);
+    await page.goto(url+'/inbox');
+    await page.locator('[data-request]').first().waitFor();
+    await page.locator('[data-request]').filter({hasText:'دستمزد اجرا'}).first().click();
+    await page.getByRole('img',{name:/تصویر پیوست/}).first().waitFor();
+    await page.waitForFunction(()=>document.querySelector('img[src^="blob:"]')?.naturalWidth===900);
+    if(process.env.QA_SHOTS)await page.screenshot({path:process.env.QA_SHOTS+'/receipt-'+width+'.png'});
+    await button('باز کردن دستیار دفتر پروژه').click();
+    const dialog=page.getByRole('dialog',{name:'دستیار دفتر پروژه'});
+    await dialog.getByRole('button',{name:'ضبط ویس'}).click();
+    await page.waitForTimeout(1300);
+    await dialog.getByRole('button',{name:'توقف ضبط'}).click();
+    await dialog.getByRole('button',{name:'پخش پیش‌نمایش'}).waitFor();
+    await dialog.getByRole('button',{name:'ارسال پیام'}).click();
+    await dialog.getByRole('button',{name:/پخش ویس/}).click();
+    await page.waitForFunction(()=>document.querySelector('[role=dialog] audio,dialog audio')?.currentTime>0);
+    const editor=dialog.getByLabel('متن پیام');
+    const sample=await (await page.request.get(url+'/samples/payment.png')).body();
+    await dialog.getByLabel('پیوست پیام').setInputFiles({name:'payment.png',mimeType:'image/png',buffer:sample});
+    await editor.fill('بعد از ویس');
+    await dialog.getByRole('button',{name:'ارسال پیام'}).click();
+    await dialog.locator('[data-turn]').getByText('بعد از ویس',{exact:true}).waitFor();
+    await dialog.locator('[data-turn] img:visible').first().evaluate(image=>image.decode());
+    if(process.env.QA_SHOTS)await page.screenshot({path:process.env.QA_SHOTS+'/chat-receipt-'+width+'.png'});
+    await dialog.getByRole('button',{name:/بزرگ‌نمایی تصویر پیوست/}).click();
+    await button('بزرگ‌تر کردن تصویر').click();
+    const viewer=page.getByRole('dialog',{name:/تصویر پیوست/});
+    assert(await viewer.locator('img').evaluate(el=>el.clientWidth>el.parentElement.clientWidth));
+    await button('اندازهٔ معمولی تصویر').click();
+    await button('بستن تصویر').click();
+    assert.equal(await editor.inputValue(),'');
+    assert.equal(await dialog.locator('[data-turn]').count(),2);
+    assert(await dialog.getByRole('button',{name:'ضبط ویس'}).isEnabled());
+    await dialog.getByRole('button',{name:'کوچک کردن دستیار'}).click();
+    await button('باز کردن دستیار دفتر پروژه').click();
+    assert.equal(await dialog.locator('[data-turn]').count(),2);
+    assert.deepEqual(issues,[]);
+    console.log(width,'OK');
+    await page.close();
+  }
+}finally{await browser.close()}

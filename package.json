@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "demo": "tsx --env-file=.env --env-file-if-exists=.env.local scripts/demo/server.ts",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",

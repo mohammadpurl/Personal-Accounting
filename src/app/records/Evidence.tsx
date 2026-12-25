@@ -1,5 +1,7 @@
 'use client';
 import {useEffect,useState} from 'react';
+import {createPortal} from 'react-dom';
+import {loadProducts,ProductForm,ProductPicker,type Product} from './Products';
 import type {SupabaseClient} from '@supabase/supabase-js';
 import {FormDropdown} from '@/components/form-controls';
 import {toLatinDigits,toPersianDigits as fa} from '@/lib/money';
@@ -25,8 +27,21 @@ export function invoiceChanges(form:FormData,id:string,confirm:boolean){
   return {line_items:rows,invoice_no:String(form.get(id+'invoice')||'').trim(),invoice_total_rial:total||null};
 }
 
-export function Invoice({card,edit=false}:{card:Card;edit?:boolean}){
-  const [rows,set]=useState(()=>lines(card.fields.line_items));
+export function Invoice({card,edit=false,catalog}:{card:Card;edit?:boolean;catalog?:{db:SupabaseClient;ledger:string}}){
+  const [products,show]=useState<Product[]>();
+  const [target,choose]=useState<number>();
+  const [failed,fail]=useState(false);
+  const db=catalog?.db,ledger=catalog?.ledger;
+  useEffect(()=>{
+    if(!edit||!db||!ledger)return;
+    let active=true;
+    loadProducts({db,ledger}).then(list=>{if(active)show(list)}).catch(()=>{if(active)fail(true)});
+    return ()=>{active=false};
+  },[db,ledger,edit]);
+  const [rows,set]=useState<(Line&{productId?:string})[]>(()=>lines(card.fields.line_items));
+  function selectProduct(i:number,p?:Product){
+    set(old=>old.map((row,n)=>n===i?{...row,productId:p?.id,name:p?.name||'',unit:p?.unit||''}:row));
+  }
   const [total,change]=useState(String(card.fields.invoice_total_rial??''));
   if(card.kind!=='document'||(card.fields.category_code!=='purchase'&&!rows.length))return null;
   const sum=rows.reduce((n,r)=>n+(/^\d{1,18}$/.test(r.line_total_rial)?BigInt(r.line_total_rial):0n),0n);
@@ -37,11 +52,17 @@ export function Invoice({card,edit=false}:{card:Card;edit?:boolean}){
       <label>شماره فاکتور<input name={card.id+'invoice'} defaultValue={String(card.fields.invoice_no??'')}/></label>
       <label>جمع نهایی فاکتور (ریال)<input name={card.id+'total'} inputMode="numeric" value={total} onChange={e=>change(toLatinDigits(e.target.value).replace(/[,٬]/g,''))}/></label>
     </>}
+    {failed&&<small role="alert">فهرست کالاها دریافت نشد. مشخصات را دستی وارد کنید.</small>}
+    {catalog&&target!==undefined&&createPortal(<ProductForm {...catalog} close={()=>choose(undefined)} done={p=>{
+      show(old=>[p,...(old||[])]);selectProduct(target,p);choose(undefined);
+    }}/>,document.body)}
     {rows.map((r,i)=>edit?<fieldset key={i}><legend>ردیف {fa(i+1)}</legend>
+      {products&&<ProductPicker products={products} index={i} prefix={card.id+'-product'} product={products.find(p=>p.id===r.productId)}
+        select={id=>selectProduct(i,products.find(p=>p.id===id))} create={()=>choose(i)}/>}
       <div className={s.fields}>{keys.map(k=><label key={k}>{columns[k]}
         <input value={r[k]} onChange={e=>{
           const v=e.target.value;
-          set(rows.map((row,n)=>i!==n?row:{...row,[k]:k==='unit'||k==='name'?v:toLatinDigits(v).replace(/[,٬]/g,'').replace('٫','.')}));
+          set(rows.map((row,n)=>i!==n?row:{...row,productId:k==='unit'||k==='name'?undefined:row.productId,[k]:k==='unit'||k==='name'?v:toLatinDigits(v).replace(/[,٬]/g,'').replace('٫','.')}));
         }}/></label>)}</div>
       <button type="button" onClick={()=>set(rows.filter((_,n)=>n!==i))}>حذف ردیف</button>
     </fieldset>:<p key={i}>{fa(i+1)}. {r.name||'نامشخص'} · {fa(r.quantity||'؟')} {r.unit} × {fa(r.unit_price_rial||'؟')} ریال · {fa(r.line_total_rial||'؟')} ریال</p>)}

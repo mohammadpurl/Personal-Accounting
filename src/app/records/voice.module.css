@@ -1,26 +1,55 @@
-.recorder{display:flex;flex-wrap:wrap;align-items:center;gap:12px;min-width:0}
-.recorder:not([data-phase=idle]),.message{background:var(--glass-soft);border:1px solid var(--glass-border);padding:14px;border-radius:16px}
-.signal{flex:1 1 250px;min-width:0}
-.status,.status span{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-weight:750}
-.status{justify-content:space-between;font-variant-numeric:tabular-nums}
-.status span{color:var(--neg)}
-.status i{width:10px;height:10px;border-radius:50%;background:currentColor}
-.wave{display:block;width:100%;height:48px;color:var(--accent-text);margin-top:6px}
-.recorder button.start{color:var(--accent-text);background:var(--accent-soft)}
-.recorder[data-phase] button.stop{background:#bc203e;color:white;border-color:transparent;min-height:50px;font-weight:800;padding-inline:20px}
-.recorder[data-phase] button.stop:hover{background:#a01933}
-.stop i{width:14px;height:14px;background:white;border-radius:3px;flex:none}
-.preview,.message{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;gap:8px}
-.preview,.error{flex-basis:100%}
+.recorder{display:flex;align-items:center;gap:4px;min-width:0;flex:1;flex-wrap:wrap;container-type:inline-size}
+.message{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;gap:8px;background:var(--glass-soft);border:1px solid var(--glass-border);padding:14px;border-radius:16px}
+.signal,.preview,.timeline{display:flex;align-items:center;min-width:0;flex:1;gap:6px}
+.signal,.preview{flex-wrap:wrap}
+.recorder small{flex:1 1 60px;line-height:1.5;font-size:12px}
+.signal small,.preview small,.error{flex-basis:100%}
+.recorder time{font-size:13px;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
+.wave{display:block;flex:1;min-width:0;width:0;height:30px;color:var(--accent-text)}
+.recorder[data-phase] button{
+  display:inline-flex;align-items:center;justify-content:center;flex:0 0 44px;
+  width:44px;height:44px;padding:0;border:0;border-radius:50%;cursor:pointer;box-shadow:none;
+  background:var(--accent-soft);color:var(--accent-text);-webkit-tap-highlight-color:transparent
+}
+.recorder[data-phase] button.stop,.recorder[data-phase] button.stop:enabled:hover{
+  color:var(--voice-stop,var(--neg));background:color-mix(in srgb,currentColor 15%,transparent)
+}
+.stop i{width:15px;height:15px;background:currentColor;border-radius:3px}
+.recorder[data-phase] button.cancel{background:transparent;color:var(--muted)}
+.recorder[data-phase] button.cancel:enabled:hover{color:var(--neg);background:color-mix(in srgb,var(--neg) 12%,transparent)}
+.recorder .timeline input[type=range]{
+  width:0;flex:1;min-width:0;height:44px;margin:0;padding:0;border:none;box-shadow:none;
+  background:none;accent-color:var(--accent-text);cursor:pointer
+}
+@container (max-width:218px){.timeline input{display:none}.timeline{justify-content:center}.preview{gap:0}}
+@container (max-width:170px){.preview,.signal{flex-basis:100%;order:2}}
+@container (max-width:92px){.timeline{flex-basis:100%}.signal{flex-wrap:wrap}}
+
 .error{color:var(--neg)}
 .player{width:100%;min-width:0}
+.inboxVoice{min-width:0;container-type:inline-size;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}
+.inboxVoice .controls,.inboxVoice>p{grid-column:1/-1}
+.inboxVoice button.toggle{grid-column:2;grid-row:2}
+.controls{display:flex;align-items:center;gap:8px;min-width:0}
+.inboxVoice .controls button,.inboxVoice button.toggle{
+  font-size:12px;min-height:44px;min-width:44px;padding:0 6px;border:0;background:transparent;
+  color:var(--accent-text);justify-content:center;gap:8px;box-shadow:none
+}
+.inboxVoice .controls .preview button,.inboxVoice .controls .preview button:enabled:hover{background:var(--accent);color:var(--accent-ink);border-radius:50%;-webkit-tap-highlight-color:transparent}
+.inboxVoice .controls .preview button:enabled:hover{filter:brightness(.92)}
+.inboxVoice .timeline input[type=range]::-webkit-slider-runnable-track{border-radius:4px;background:var(--field-border);height:4px}
+.inboxVoice .timeline input[type=range]::-webkit-slider-thumb{margin-top:-6px}
+.inboxVoice button.toggle{scroll-margin-block:110px}
+.inboxVoice .timeline input[type=range]{flex:1;width:0;padding:0;min-height:32px;accent-color:var(--accent-text);background:none;border:0;box-shadow:none;cursor:pointer}
+.inboxVoice .timeline time{white-space:nowrap;font-size:11px;font-variant-numeric:tabular-nums;color:var(--muted)}
+.inboxVoice>b,.inboxVoice>p:first-of-type{display:block;border-top:1px solid var(--grid);padding-top:6px}
+.inboxVoice>b{font-size:11px;color:var(--accent-text);margin-bottom:2px}
+.inboxVoice.inboxVoice p{font-size:12px;line-height:1.95;color:var(--fg)}
+.inboxVoice>b+p:first-of-type{border:0;padding-top:0}
+@media(hover:hover) and (pointer:fine){
+  .inboxVoice .controls button,.inboxVoice button.toggle{min-width:32px;min-height:32px;padding-inline:3px;border-radius:16px}
+  .inboxVoice .controls{min-height:40px}
+}
+@container (max-width:218px){.inboxVoice .timeline input{display:block;flex-basis:100%}.inboxVoice .timeline{flex-wrap:wrap;gap:0}}
 .message button.toggle{background:transparent;color:var(--accent-text);border-color:transparent;padding:4px}
-@media(max-width:540px){
-  .signal{flex-basis:100%}
-  .recorder button.stop{flex:2 1 auto}
-  .recorder button.cancel{flex:1 1 auto}
-}
-@media(max-width:260px){
-  .recorder:not([data-phase=idle]),.message{padding:4px}
-  .recorder[data-phase] button,.recorder[data-phase] button.stop,.message button{padding:4px;flex-wrap:wrap}
-}
+@media(max-width:260px){.message{padding:4px}.message button{padding:4px;flex-wrap:wrap}}

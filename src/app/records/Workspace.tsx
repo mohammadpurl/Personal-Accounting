@@ -5,6 +5,7 @@ import {useCallback,useEffect,useState,useRef} from 'react';
 import {usePathname} from 'next/navigation';
 import dynamic from 'next/dynamic';
 import Image from 'next/image';
+import {READABLE_IMAGE,STT_AUDIO} from '@/lib/media-types';
 import Loading,{Skeleton} from '@/components/loading';
 import {clientFetch} from '@/lib/network';
 import {hints,manualTypes,invalidMessage,sendMessage,startDraft} from './intake';
@@ -12,6 +13,8 @@ import MessageInbox,{noFilters,type Filters} from './MessageInbox';
 import m from './messages.module.css';
 import FloatingAssistant from './FloatingAssistant';
 const waiting=()=><Skeleton/>;
+const Invoices=dynamic(()=>import('./Invoices'),{loading:waiting});
+const Products=dynamic(()=>import('./Products'),{loading:waiting});
 const PeopleRows=dynamic(()=>import('./PeopleRows'),{loading:waiting}) as typeof import('./PeopleRows').default;
 const FollowUp=dynamic(()=>import('./FollowUp'),{loading:waiting});
 import ProjectHome, {Transactions} from './ProjectHome';
@@ -20,7 +23,9 @@ const Auth=dynamic(()=>import('./Auth'),{loading:waiting});
 const Bots=dynamic(()=>import('./Bots'),{loading:waiting});
 import {Destination,Invoice,invoiceChanges} from './Evidence';
 import ProjectAI from './ProjectAI';
-import {Accounts,Modal,PersonAccounts} from './Banking';
+import {Accounts} from './Banking';
+import {RecordTabs} from './RecordTabs';
+import PersonActivity from './PersonActivity';
 import Cheques,{ChequeFields,chequeValues} from './Cheques';
 import {chequeQuestions,chequeText} from '@/lib/cheque';
 import {ConfirmationProvider,useConfirmation} from '@/components/confirm-dialog';
@@ -57,10 +62,12 @@ const tabs=[
   ['home','grid','داشبورد'],
   ['followups','check-board','وضعیت پیگیری‌ها'],
   ['cheques','receipt','چک‌ها'],
+  ['invoices','folder','فاکتورها'],
+  ['products','layers','کالاها'],
   ['people','users','اشخاص'],['inbox','inbox','پیام‌ها'],['reports','bars','گزارش‌ها'],['bots','msg','ربات‌ها'],['accounts','wallet','حساب‌ها']
 ] as const;
 type Tab=typeof tabs[number][0];
-const paths:Record<Tab,string>={home:'/',followups:'/follow-ups',people:'/people',inbox:'/inbox',accounts:'/transactions',reports:'/reports',bots:'/bots',cheques:'/cheques'};
+const paths:Record<Tab,string>={home:'/',followups:'/follow-ups',people:'/people',inbox:'/inbox',accounts:'/transactions',reports:'/reports',bots:'/bots',cheques:'/cheques',invoices:'/invoices',products:'/products'};
 const legacy:Record<string,Tab>={'/archive':'inbox','/documents':'inbox','/notes':'inbox','/workers':'people','/stages':'reports','/guide':'inbox'};
 type Props={db:SupabaseClient;run:Run;say:(v:string)=>void;busy:boolean};
 const brand=<div className={s.brand}><span><Icon name="folder"/></span>دفتر پروژه</div>;
@@ -263,9 +270,13 @@ function Office({db,run,say,session,busy}:Props&{session:Session}){
     floating={<FloatingAssistant key={ledger} {...{db,ledger,busy}} project={destination} dirty={assistantDirty}
       changed={()=>{retryPending(n=>n+1);window.dispatchEvent(new Event('assistant-change'))}}
       apply={async body=>{await applyReview(db,ledger,body);if(body.action==='confirm')window.dispatchEvent(new Event('assistant-confirmed'));return reviewNotice(body.action)}}
+      media={(item,files)=>files.map((local,n)=>{
+        const kind=READABLE_IMAGE.test(local.type)?'image':STT_AUDIO[local.type]?'voice':'document';
+        const file=item?.files[n]??{id:String(n),kind,duplicate:false};
+        return kind==='voice'||kind==='image'?<InlineMedia key={n} {...{db,ledger,file,local}} index={n+1} status={item?.status||'queued'}/>:
+          <small key={n}>{local.name}</small>
+      })}
       review={(item,data,working,submit)=><div className={s.root}>
-        {item.files.map((f,n)=>f.kind==='image'?<OriginalImage key={f.id} db={db} ledger={ledger} id={f.id} index={n+1}/>:
-          f.kind==='voice'?<VoiceMessage key={f.id} file={f} status={item.status} load={async()=>(await readAttachment(db,ledger,f.id)).blob}/>:null)}
         {!!item.cards.length&&<Review db={db} ledger={ledger} key={item.revision} {...{item,data,submit}} busy={working}
           startEditing={item.cards[0].fields.manual_entry===true}/>}
       </div>}/>}
@@ -273,7 +284,7 @@ function Office({db,run,say,session,busy}:Props&{session:Session}){
     subtitle={formatJalali(todayTehran(),{weekday:true})}
     pending={pending?.ledger===ledger?pending.count??undefined:undefined}
     main={[menu.home,menu.followups,{...menu.inbox,badge:'inbox'},menu.people,menu.accounts]}
-    project={[menu.cheques,menu.reports,menu.bots,{icon:'plus',label:'پروژهٔ جدید',action:async()=>{if(await canLeave(true))setCreate(true)}}]}
+    project={[menu.invoices,menu.products,menu.cheques,menu.reports,menu.bots,{icon:'plus',label:'پروژهٔ جدید',action:async()=>{if(await canLeave(true))setCreate(true)}}]}
     footer={<li><button type="button" title="خروج" onClick={logout}><Icon name="out"/><span className="lbl">خروج</span></button></li>}
     toolbar={<>
       <span className="sr-only" id="projectDdLbl">پروژهٔ فعال</span>
@@ -283,20 +294,20 @@ function Office({db,run,say,session,busy}:Props&{session:Session}){
 
     </>}>
     {tab==='home'?<ProjectHome key={ledger} reviews={refresh=>renderQueue(refresh,()=>selectTab('followups'))}  db={db} ledger={ledger} go={(id,filter)=>selectTab(id,'',filter)} pending={pending?.ledger===ledger?pending.count:undefined} retryPending={()=>retryPending(n=>n+1)}/>:tab==='followups'?<div className="overview">{renderQueue(()=>retryPending(n=>n+1))}</div>:<div className={s.root}>
-      {tab==='bots'?<Bots key={ledger} {...{db,ledger,destination,run,say,projects}}/>:
-        <Desk key={ledger+tab} initialPerson={tab==='people'&&ledger===personIntent.ledger?personIntent.id:''} {...{ledger,db,run,say,busy,tab,destination}} markDraft={value=>{draft.current=value}}/>}
+      {tab==='products'?<Products key={ledger} {...{db,ledger,say}}/>:
+       tab==='invoices'?<Invoices key={ledger} {...{db,ledger,say}} draftRef={draft}/>:
+        tab==='bots'?<Bots key={ledger} {...{db,ledger,destination,run,say,projects}}/>:
+        <Desk openPerson={id=>selectTab("people",id)} key={ledger+tab} initialPerson={tab==='people'&&ledger===personIntent.ledger?personIntent.id:''} {...{ledger,db,run,say,busy,tab,destination}} markDraft={value=>{draft.current=value}}/>}
     </div>}
   </ShellFrame>
 }
 const kinds=['worker','crew','supplier','contractor','designer','supervisor','office','partner','other'];
 function category(k?:string){return !k||k==='other'?'سایر':labels[k]||k}
-function Directory({data,work,open,add,db,ledger}:{db:SupabaseClient;ledger:string;data:Dossier;work?:Work;open:(id:string)=>void;add:(v:object)=>Promise<void>}){
-  const [term,filter]=useState('');
-  const [type,choose]=useState('');
+const profileTabs=[['info','اطلاعات و حساب‌ها'],['work','کارکرد'],['payments','پرداختی‌ها'],['receipts','دریافتی‌ها'],['cheques','چک‌ها'],['history','گردش و اسناد']] as const;
+function Directory({data,work,open,add,term,filter,type,choose}:{term:string;filter:(v:string)=>void;type:string;choose:(v:string)=>void;data:Dossier;work?:Work;open:(id:string)=>void;add:(v:object)=>Promise<void>}){
   const [error,fail]=useState('');
   const [saving,save]=useState(false);
   const dialog=useRef<HTMLDialogElement>(null);
-  const [profile,inspect]=useState<Named>();
   const people=data.people.filter(p=>(!type||p.kind===type)&&includesFa([p.name,p.role,category(p.kind)].join(' '),term.trim()));
   const balances=new Map(work?.balances.map(x=>[x.person,BigInt(x.amount)]));
   function show(){
@@ -308,26 +319,22 @@ function Directory({data,work,open,add,db,ledger}:{db:SupabaseClient;ledger:stri
     modal.querySelector<HTMLInputElement>('input[name=name]')?.focus();
   }
   return <>
-    <div className={s.heading}><div className={s.identity}><Icon name="users"/><h2>فهرست اشخاص</h2><span className={s.tag}>{toPersianDigits(data.people.length)} نفر</span></div>
+    <div className={s.heading}><div className={s.identity}><Icon name="users"/><h2>فهرست اشخاص</h2><span className={s.tag}>{toPersianDigits(people.length)} نفر</span></div>
       <button className="btn primary" onClick={show}><Icon name="plus"/>شخص جدید</button></div>
     <section className={`glass panel ${s.directory}`}>{data.people.length?<>
       <div className={s.tools}><label><Icon name="search"/><input aria-label="جست‌وجوی اشخاص" type="search" placeholder="جست‌وجوی نام یا تخصص" value={term} onChange={e=>filter(e.target.value)}/></label>
         <FormDropdown aria-label="فیلتر نوع همکاری" value={type} onChange={next=>choose(next)}><option value="">همهٔ اشخاص</option>{kinds.map(k=><option key={k} value={k}>{category(k)}</option>)}</FormDropdown></div>
+      {(term||type)&&<button className={s.ghost} onClick={()=>{filter('');choose('')}}>پاک کردن فیلترها</button>}
       <div className={s.cols}><span>نام و تخصص</span><span>نوع همکاری</span><span>مانده حساب</span></div>
       {!people.length&&<p className={s.noResults}>شخصی با این مشخصات پیدا نشد.</p>}
       <PeopleRows key={JSON.stringify([term,type])} rows={people}>{p=>{
         const amount=balances.get(p.id)||0n;
-        return <button key={p.id} className={s.contact} onClick={()=>inspect(p)}>
+        return <button key={p.id} className={s.contact} onClick={()=>open(p.id)}>
           <span className={s.identity}><span className={s.avatar}>{initialsFa(p.name)}</span><span><b>{p.name}</b><small>{p.role||category(p.kind)}</small></span></span>
           <span className={s.tag}>{category(p.kind)}</span>
           <span className={s.balance}>{!work?'—':amount===0n?'تسویه':formatToman(amount<0n?-amount:amount)}<small>{amount>0n?'طلب از پروژه':amount<0n?'پیش‌پرداخت':''}</small></span>
           <Icon name="left"/></button>}}</PeopleRows>
     </>:<EmptyState icon="users" title="هنوز پرونده‌ای ثبت نشده است" text="برای افزودن همکار، مشتری یا شرکت، «شخص جدید» را بزنید. اسناد و پرداخت‌های تأییدشده در پروندهٔ هر شخص نمایش داده می‌شوند."/>}</section>
-    {profile&&<Modal title={profile.name} close={()=>inspect(undefined)}>
-      <div className={s.bankStack}><p>{category(profile.kind)} · {profile.role||'بدون عنوان شغلی'}</p>
-        <PersonAccounts key={profile.id} {...{db,ledger}} person={profile.id}/>
-        <button className="btn primary" onClick={()=>open(profile.id)}>مشاهده پرونده و تراکنش‌ها</button></div>
-    </Modal>}
     <dialog ref={dialog} className={s.dialog} aria-labelledby="new-person" onCancel={e=>{if(saving)e.preventDefault()}}>
       <div className={s.heading}><div><h2 id="new-person">شخص جدید</h2><p>{data.project}</p></div><button className={s.ghost} disabled={saving} onClick={()=>dialog.current?.close()} aria-label="بستن"><Icon name="x"/></button></div>
       <form onSubmit={async e=>{
@@ -351,10 +358,13 @@ function Directory({data,work,open,add,db,ledger}:{db:SupabaseClient;ledger:stri
     </dialog>
   </>
 }
-function Desk({initialPerson,busy,ledger,db,run,say,tab,destination,markDraft}:Props&{initialPerson:string;ledger:string;tab:Tab;destination:string;markDraft:(v:boolean)=>void}){
+function Desk({openPerson,initialPerson,busy,ledger,db,run,say,tab,destination,markDraft}:Props&{openPerson:(id:string)=>void;initialPerson:string;ledger:string;tab:Tab;destination:string;markDraft:(v:boolean)=>void}){
   const ask=useConfirmation();
   const [loadError,setLoadError]=useState(false);
   const [person,pick]=useState(initialPerson),[offset,page]=useState(0),[tick,refresh]=useState(0);
+  const [term,setTerm]=useState(''),[type,chooseType]=useState('');
+  const [accountTab,showAccountTab]=useState<'project'|'partners'>('project');
+  const [profile,showProfile]=useState<typeof profileTabs[number][0]>('info');
   const [data,setData]=useState<Dossier>();
   const [q,search]=useState('');
   const [filters,filter]=useState(noFilters);
@@ -458,6 +468,7 @@ function Desk({initialPerson,busy,ledger,db,run,say,tab,destination,markDraft}:P
   async function navigate(id:string,n=0){
     if(hasReviewDraft()&&
       !(await ask()))return;
+    if(!id)showProfile('info');
     setData(undefined);pick(id);page(n);search('');reload()
   }
   async function changeMessages(next:Filters,n=0){
@@ -474,14 +485,13 @@ function Desk({initialPerson,busy,ledger,db,run,say,tab,destination,markDraft}:P
   }
   function showMessage(i:RecordItem,d:Dossier){
     return <>
-      <div className={m.original}>
-        <b>اصل پیام</b>
+      <div className={m.original} data-media={i.files.some(f=>f.kind==='voice'||f.kind==='image')}>
+        {!i.files.some(f=>f.kind==='voice'||f.kind==='image')&&<b>اصل پیام</b>}
           {i.text&&<p>{i.text}</p>}
-          {i.files.filter(f=>f.kind==='voice').map(f=><VoiceMessage key={f.id} file={f} status={i.status} load={async()=>(await readBlob(f.id)).blob}/>)}
+          {i.files.map((file,n)=>(file.kind==='image'||file.kind==='voice')&&<InlineMedia key={file.id} {...{db,ledger,file}} status={i.status} index={n+1}/>)}
           {i.files.some(f=>f.duplicate)&&<strong>این فایل قبلاً ارسال شده است.</strong>}
           {i.files.map(f=><div key={f.id}>{f.caption&&<p>{f.caption}</p>}{f.ocr&&<details><summary>متن استخراج‌شده</summary><p>{f.ocr}</p></details>}</div>)}
-          {i.files.map((f,n)=>f.kind==='image'&&<OriginalImage key={f.id} db={db} ledger={ledger} id={f.id} index={n+1}/>)}
-          <div className={s.row}>{i.files.map((f,n)=><button key={f.id} onClick={()=>run(()=>download(f.id))}>دریافت {labels[f.kind]} {n+1}</button>)}</div>
+          <div className={s.row}>{i.files.map((f,n)=>f.kind!=='voice'&&f.kind!=='image'&&<button key={f.id} onClick={()=>run(()=>download(f.id))}>دریافت {labels[f.kind]} {n+1}</button>)}</div>
       </div>
       {i.status==='confirmed'?<details><summary>جزئیات ثبت</summary>{i.cards.map(c=><div key={c.id}><p>{summary(c,d)}</p><Invoice card={c}/></div>)}</details>:
         editing===i.id&&['ready','failed'].includes(i.status)&&<div className={m.editor}>
@@ -507,13 +517,12 @@ function Desk({initialPerson,busy,ledger,db,run,say,tab,destination,markDraft}:P
   const readBlob=(id:string)=>readAttachment(db,ledger,id);
   async function download(id:string){
     const {blob,path}=await readBlob(id);
-    const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=path.split('/').pop();a.click();
-    setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+    saveAttachment(blob,path);
   }
 
   const current=data?.people.find(x=>x.id===person);
   if(loadError&&!data&&tab!=='inbox'&&tab!=='reports')return <section role="alert"><h2>دریافت اطلاعات پروژه ممکن نشد</h2><p>اتصال اینترنت و دسترسی به پروژه را بررسی کنید.</p><button onClick={()=>{setLoadError(false);reload()}}>تلاش دوباره</button></section>
-  if(tab==='people'&&!person)return data?<Directory {...{db,ledger}} data={data} work={work} open={id=>navigate(id)} add={async body=>{
+  if(tab==='people'&&!person)return data?<Directory {...{term,type}} filter={setTerm} choose={chooseType} data={data} work={work} open={id=>navigate(id)} add={async body=>{
     const result=await request(body);
     if(typeof result?.id!=='string'||!result.id.trim())throw new Error('Missing person id');
     navigate(result.id);
@@ -521,18 +530,22 @@ function Desk({initialPerson,busy,ledger,db,run,say,tab,destination,markDraft}:P
   }}/>:<Skeleton rows={5}/>;
   return <>
     {tab!=='inbox'&&<div className={s.heading}>
-      <div>{person&&<button className={s.ghost} onClick={()=>navigate('')}><Icon name="right"/>همهٔ اشخاص</button>}
-      {person&&<h2>{current?.name||'پرونده شخص'}</h2>}
-      <p>{person?[current?.role||category(current?.kind),destination].join(' · '):destination}</p></div>
+      {person?<button className={s.ghost} onClick={()=>navigate('')}><Icon name="right"/>همهٔ اشخاص</button>:<p>{destination}</p>}
       <button onClick={reload}>تازه‌سازی</button>
     </div>}
+    {person&&<div className={s.heading}>
+      <div><h2>{current?.name||'پرونده شخص'}</h2>
+        {current&&<small>{[category(current.kind),current.role].filter(Boolean).join(' · ')}</small>}</div>
+      {data&&data.people.length>1&&<FormDropdown aria-label="تغییر شخص" value="" onChange={id=>{if(id&&id!==person)navigate(id)}}>
+        <option value="" disabled>تغییر شخص</option>{options(data.people.filter(p=>p.id!==person))}
+      </FormDropdown>}
+    </div>}
     {tab==='inbox'&&<>
-      <div className={m.toolbar}>
-        <b><Icon name="inbox"/>صندوق پروژه</b>
+      {compose&&<div className={m.toolbar}>
         <button disabled={busy||!!editing} onClick={reload}>تازه‌سازی</button>
         <button disabled={recording||busy} aria-expanded={compose} aria-controls="new-message" onClick={()=>openComposer(!compose)}>
           <Icon name={compose?'x':'plus'}/>{compose?'بستن پنل ارسال':'ارسال پیام و تنظیمات'}</button>
-      </div>
+      </div>}
       <div hidden={!compose} id="new-message"><section className="glass panel"><h2>ارسال پیام، رسید یا سند</h2>
       {modeError?<p role="alert">وضعیت پردازش پروژه دریافت نشد. <button onClick={()=>retryMode(n=>n+1)}>تلاش دوباره</button></p>:
         ai===undefined?<p role="status">در حال دریافت تنظیمات پروژه…</p>:<>
@@ -607,6 +620,13 @@ function Desk({initialPerson,busy,ledger,db,run,say,tab,destination,markDraft}:P
       </form><small>تا ۱۰ فایل، هر تصویر تا ۱۵، هر سند یا ویس تا ۲۵ و مجموع تصاویر و اسناد تا ۳۰ مگابایت. کل پیام کمتر از ۳۲ مگابایت باشد. {ai&&'پیام و فایل‌های قابل خواندن برای پردازش به OpenAI فرستاده می‌شوند.'} ثبت مالی فقط با تأیید شما انجام می‌شود.</small>
       </section></div>
       <MessageInbox {...{data,busy,filters,offset,selected,editing,pinned}} error={loadError} change={changeMessages}
+        toolbar={!compose&&<div className={m.toolbar}>
+          <button disabled={busy||!!editing} onClick={reload} title="تازه‌سازی" aria-label="تازه‌سازی">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M20 10a8 8 0 1 0-1 6M20 4v6h-6"/></svg>
+          </button>
+          <button disabled={busy} aria-expanded={false} aria-controls="new-message" onClick={()=>openComposer(true)}>
+            <Icon name="plus"/>ارسال پیام و تنظیمات</button>
+        </div>}
         choose={chooseMessage} refresh={reload} render={showMessage} register={item=>{
           if(item.status==='rejected'){
             run(async()=>{
@@ -616,12 +636,15 @@ function Desk({initialPerson,busy,ledger,db,run,say,tab,destination,markDraft}:P
           }else{select(item.id);register(item.id)}
         }}/>
     </>}
-    {tab==='accounts'&&<Accounts {...{db,ledger,download}} people={data?.people||[]} refresh={reload}/>}
-    {tab==='accounts'&&<div className="overview"><Transactions db={db} ledger={ledger}/></div>}
+    {tab==='accounts'&&<RecordTabs<'project'|'partners'> label="مالکیت حساب" active={accountTab} change={showAccountTab}
+      tabs={[['project','حساب‌های پروژه'],['partners','حساب‌های اشخاص']]}>
+      <Accounts key={accountTab} {...{db,ledger,download,openPerson}} partners={accountTab==='partners'} people={data?.people||[]} refresh={reload}/>
+      {accountTab==='project'&&<div className="overview"><Transactions db={db} ledger={ledger}/></div>}
+    </RecordTabs>}
     {tab==='reports'&&<ReportQuestion db={db} ledger={ledger} ai={ai===true}/>}
     {tab==='reports'&&loadError&&<p role="alert">دریافت فهرست پروژه ممکن نشد. تازه‌سازی را بزنید.</p>}
     {data&&<>
-      {tab==='cheques'&&<Cheques reloadProject={reload} refreshKey={tick} {...{db,ledger,data,busy,run,say,markDraft}}/>}
+      {tab==='cheques'&&<Cheques openPerson={openPerson} reloadProject={reload} refreshKey={tick} {...{db,ledger,data,busy,run,say,markDraft}}/>}
       {tab==='reports'&&work&&<section className="glass panel">
         <details open><summary>برنامهٔ کار، سررسیدها، مقادیر اسناد و هزینهٔ مراحل</summary>
         <form onSubmit={e=>{e.preventDefault();task({action:'task',...Object.fromEntries(new FormData(e.currentTarget))})}}>
@@ -636,8 +659,9 @@ function Desk({initialPerson,busy,ledger,db,run,say,tab,destination,markDraft}:P
         {workLines({...work,tasks:[]},data.people).map((line,n)=><p key={n}>{line}</p>)}
       </details></section>}
 
-      {person&&current&&<Accounts key={person} {...{db,ledger,download}} personId={person} people={[current]} refresh={reload}/>}
-      {person&&<>
+      {person&&current&&<RecordTabs label="پروندهٔ شخص" tabs={profileTabs} active={profile} change={showProfile}>
+      {profile==='info'?<Accounts key={person} {...{db,ledger,download}} personId={person} people={[current]} refresh={reload}/>:
+      profile!=='history'?<PersonActivity key={person+profile+tick} kind={profile} {...{db,ledger,person,data}}/>:<>
       <section className="glass panel">
         <input value={q} onChange={e=>search(e.target.value)} placeholder="جست‌وجو در متن ویس، نام، واحد و شرح این صفحه"/>
         {person&&<><h2>گردش حساب، تعهدات و چک‌ها</h2>{!data.entries.length&&<p>هنوز تراکنشی برای این شخص ثبت نشده است.</p>}{data.entries.filter(x=>entryLine(x).includes(q)).map(x=><p key={x.id}>{entryLine(x)}</p>)}</>}
@@ -648,15 +672,15 @@ function Desk({initialPerson,busy,ledger,db,run,say,tab,destination,markDraft}:P
         <article className="glass panel" key={i.id} tabIndex={-1} id={'inbox-'+i.id} style={{scrollMarginTop:100}}>
           <small>{new Date(i.date).toLocaleString('fa-IR')} · {i.channel} · {i.status==='ready'&&i.cards.some(c=>c.fields.temporary)?'ثبت موقت · نیاز به تأیید':labels[i.status]}</small>
           {moneyText(i,data)&&<p>{moneyText(i,data)}</p>}
-          {i.files.filter(f=>f.kind==='voice').map(f=><VoiceMessage key={f.id} file={f} status={i.status} load={async()=>(await readBlob(f.id)).blob}/>)}
+          {i.files.map((file,n)=>(file.kind==='image'||file.kind==='voice')&&<InlineMedia key={file.id} {...{db,ledger,file}} status={i.status} index={n+1} lazy/>)}
           {i.files.some(f=>f.ocr)?<details><summary>اصل پیام و متن استخراج‌شده</summary><p>{sourceText(i,false)}</p></details>:sourceText(i,false)&&<p>{sourceText(i,false)}</p>}
-          {i.files.map((f,n)=>f.kind==='image'&&<OriginalImage key={f.id} db={db} ledger={ledger} id={f.id} index={n+1}/>)}
-          <div className={s.row}>{i.files.map((f,n)=><button key={f.id} onClick={()=>run(()=>download(f.id))}>دریافت {labels[f.kind]} {n+1}</button>)}</div>
+          <div className={s.row}>{i.files.map((f,n)=>f.kind!=='voice'&&f.kind!=='image'&&<button key={f.id} onClick={()=>run(()=>download(f.id))}>دریافت {labels[f.kind]} {n+1}</button>)}</div>
           {i.cards.map(c=><div key={c.id}><p>{summary(c,data)}</p><Invoice card={c}/></div>)}
         </article>)}
       <div className={s.row}>{offset>0&&<button onClick={()=>navigate(person,offset-20)}>قبلی</button>}
         {(data.items.length===20||data.entries.length===20)&&<button onClick={()=>navigate(person,offset+20)}>بعدی</button>}</div>
     </>}
+    </RecordTabs>}
     </>}
   </>
 }
@@ -668,27 +692,75 @@ async function readAttachment(db:SupabaseClient,ledger:string,id:string){
   return {blob,path};
 }
 
-function OriginalImage({db,ledger,id,index}:{db:SupabaseClient;ledger:string;id:string;index:number}){
-  const [open,setOpen]=useState(false);
-  const [src,setSrc]=useState('');
-  const [failed,setFailed]=useState(false);
+function saveAttachment(blob:Blob,path:string){
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);a.download=path.split('/').pop()||'attachment';a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+}
+
+function InlineMedia({db,ledger,file,local,index,status,lazy=false}:{
+  db:SupabaseClient;ledger:string;file:RecordItem['files'][number];local?:File;index:number;status:string;lazy?:boolean
+}){
+  const host=useRef<HTMLDivElement>(null);
+  const [ready,enable]=useState(!lazy);
+  const [stored,setStored]=useState<{blob:Blob;path:string}>();
+  const [failed,fail]=useState(false);
+  const [attempt,retry]=useState(0);
+  const source=local?{blob:local,path:local.name}:stored;
   useEffect(()=>{
-    if(!open)return;
-    let active=true,url='';
-    readAttachment(db,ledger,id).then(({blob})=>{
-      if(!active)return;
-      url=URL.createObjectURL(blob);
-      setSrc(url);
-    }).catch(()=>{if(active)setFailed(true)});
-    return ()=>{active=false;if(url)URL.revokeObjectURL(url)};
-  },[db,ledger,id,open]);
-  const label='تصویر پیوست '+toPersianDigits(String(index));
-  return <details onToggle={e=>{setOpen(e.currentTarget.open);setFailed(false);setSrc('')}}>
-    <summary>مشاهدهٔ {label}</summary>
-    {open&&(failed?<p role="alert">نمایش تصویر ممکن نشد. برای تلاش دوباره ببندید و باز کنید یا اصل فایل را دریافت کنید.</p>:
-      src?<Image src={src} alt={label} width={800} height={600} unoptimized onError={()=>setFailed(true)}
-        style={{width:'100%',height:'auto',maxHeight:'65dvh',objectFit:'contain'}}/>:<p role="status">در حال دریافت تصویر…</p>)}
-  </details>;
+    if(ready||!host.current)return;
+    const observer=new IntersectionObserver(entries=>{
+      if(entries.some(e=>e.isIntersecting))enable(true);
+    },{rootMargin:'300px'});
+    observer.observe(host.current);
+    return ()=>observer.disconnect();
+  },[ready]);
+  useEffect(()=>{
+    if(!ready||local)return;
+    let active=true;
+    readAttachment(db,ledger,file.id).then(result=>{if(active)setStored(result)})
+      .catch(()=>{if(active)fail(true)});
+    return ()=>{active=false};
+  },[db,ledger,file.id,local,attempt,ready]);
+  const download=()=>{if(source)saveAttachment(source.blob,source.path)};
+  const voice=file.kind==='voice';
+  const retryButton=<button type="button" onClick={()=>{setStored(undefined);fail(false);retry(n=>n+1)}}>
+    {voice?'تلاش دوباره برای پخش':'تلاش دوباره برای نمایش تصویر'}
+  </button>;
+  return <div className={m.media} ref={host}>
+    {voice?<VoiceMessage file={file} status={status} inline={{blob:source?.blob,download,retry:failed?retryButton:null}}/>:
+      failed?<div role="alert">نمایش تصویر ممکن نشد. {retryButton}</div>:
+      source?<OriginalImage blob={source.blob} index={index} download={download} failed={()=>fail(true)}/>:
+      <div className={m.loadingImage} role="status">در حال نمایش تصویر…</div>}
+  </div>
+}
+
+function OriginalImage({blob,index,download,failed}:{blob:Blob;index:number;download:()=>void;failed:()=>void}){
+  const lightbox=useRef<HTMLDialogElement>(null);
+  const [zoomed,zoom]=useState(false);
+  const label='تصویر پیوست '+toPersianDigits(index);
+  const [src,setSrc]=useState('');
+  const bind=useCallback((node:HTMLDivElement|null)=>{
+    if(!node)return;
+    const url=URL.createObjectURL(blob);
+    setSrc(url);
+    return ()=>URL.revokeObjectURL(url);
+  },[blob]);
+  return <div ref={bind} className={m.photo}>
+    <button type="button" className={m.enlarge} aria-label={'بزرگ‌نمایی '+label} onClick={()=>lightbox.current?.showModal()}>
+      {src&&<Image src={src} alt={label} width={800} height={600} unoptimized loading="eager" onError={failed}/>}
+    </button>
+    <button type="button" className={m.savePhoto} aria-label={'دانلود '+label} title="دانلود تصویر" onClick={download}>
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
+    </button>
+    <dialog className={m.lightbox} ref={lightbox} aria-label={label} onClose={()=>zoom(false)} onClick={e=>{if(e.target===e.currentTarget)lightbox.current?.close()}}>
+      <button type="button" aria-label="بستن تصویر" onClick={()=>lightbox.current?.close()}>×</button>
+      <button type="button" aria-label={zoomed?'اندازهٔ معمولی تصویر':'بزرگ‌تر کردن تصویر'} onClick={()=>zoom(!zoomed)}>{zoomed?'−':'+'}</button>
+      <div className={m.viewer} data-zoom={zoomed}>
+        {src&&<Image src={src} alt={label} width={1200} height={900} unoptimized/>}
+      </div>
+    </dialog>
+  </div>
 }
 
 const previewLimit=5;
@@ -993,7 +1065,7 @@ function Review({item,data,submit,busy,db,ledger,startEditing=false}:{startEditi
           ['paid','settles'].includes(k)?<FormDropdown {...props}><option value="false">خیر</option><option value="true">بله</option></FormDropdown>:
           k.endsWith('_on')||k.endsWith('_date')?<FormDate {...props}/>:<input {...props} inputMode={k.endsWith('_rial')?'numeric':undefined} dir={/_rial$|^sayad_no$|^tracking_no$/.test(k)?'ltr':'auto'}/>}</label>
       })}</div>
-      {c.kind==='document'&&(categories[c.id]??c.fields.category_code)==='purchase'&&<Invoice card={{...c,fields:{...c.fields,category_code:'purchase'}}} edit/>}
+      {c.kind==='document'&&(categories[c.id]??c.fields.category_code)==='purchase'&&<Invoice catalog={{db,ledger}} card={{...c,fields:{...c.fields,category_code:'purchase'}}} edit/>}
       {['payment','receipt'].includes(c.kind)&&<Destination key={targets[c.id]??'initial'} db={db} ledger={ledger} card={c}
         person={targets[c.id]??(choice||String(c.fields.draft_target??suggestedTarget(c)))}/>}
       </>}

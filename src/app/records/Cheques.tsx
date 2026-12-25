@@ -8,24 +8,27 @@ import {chequeAmount,chequePurpose} from '@/lib/cheque';
 import {formatJalali,todayTehran} from '@/lib/jalali';
 import {toLatinDigits,toPersianDigits} from '@/lib/money';
 import {z} from 'zod';
+import {RecordTabs,NameSearch} from './RecordTabs';
+import {includesFa} from '@/lib/text';
 import {Books} from './Banking';
 import s from './records.module.css';
 
-type Row={
+export const chequeColumns='id,bank,account_id,issued_on,direction,amount_rial::text,person_id,description,due_date,payee_name,cheque_number,cheque_photo,sayad_registered,status,details_version,sayad_no';
+export type Row={
   id:string;bank:string|null;account_id:string|null;issued_on:string|null;direction:'issued'|'received';amount_rial:string;person_id:string;description:string;due_date:string;
   payee_name:string|null;cheque_number:string|null;cheque_photo:string|null;sayad_registered:boolean|null;
   status:'pending'|'cleared'|'cancelled'|'bounced';details_version:string;sayad_no:string|null;
 };
-type Props={reloadProject:()=>void;db:SupabaseClient;ledger:string;data:Dossier;busy:boolean;refreshKey:number;run:(fn:()=>Promise<void>)=>void;
+type Props={openPerson:(id:string)=>void;reloadProject:()=>void;db:SupabaseClient;ledger:string;data:Dossier;busy:boolean;refreshKey:number;run:(fn:()=>Promise<void>)=>void;
   say:(text:string)=>void;markDraft:(value:boolean)=>void};
 function isoDay(value:string){return z.iso.date().safeParse(value).success?value:''}
 const states={pending:'در جریان',cleared:'وصول‌شده',cancelled:'باطل‌شده',bounced:'برگشتی'};
 const options=(rows:Named[])=>rows.map(x=><option key={x.id} value={x.id}>{x.name} · {x.id.slice(0,8)}</option>);
 const complete=(c:Row)=>!!((c.direction==='received'||c.issued_on)&&c.cheque_number&&c.cheque_photo&&c.payee_name&&c.description?.trim()&&c.sayad_registered!==null);
 
-export function ChequeFields({data,card,choice,leaf}:{leaf?:{account:string;num:string};data:Dossier;card?:Card;choice?:string}){
+export function ChequeFields({data,card,choice,leaf,initialDirection}:{initialDirection?:Row['direction'];leaf?:{account:string;num:string};data:Dossier;card?:Card;choice?:string}){
   const f=card?.fields||{},prefix=card?.id||'';
-  const [direction,setDirection]=useState(leaf?'issued':String(f.direction||''));
+  const [direction,setDirection]=useState(leaf?'issued':String(f.direction||initialDirection||''));
   const [skip,setSkip]=useState(false);
   const received=direction==='received';
   const same=!f.direction||direction===f.direction;
@@ -153,7 +156,7 @@ function Completion({row,db,ledger,busy,run,done,markDraft}:{row:Row;done:()=>vo
 
 type Face=Partial<Pick<Row,'direction'|'bank'|'account_id'|'person_id'|'payee_name'|'amount_rial'|'issued_on'|'due_date'|'cheque_number'|'description'|'status'>>;
 
-function ChequeFace({row,data}:{row:Face;data:Dossier}){
+export function ChequeFace({row,data}:{row:Face;data:Dossier}){
   const incoming=row.direction==='received';
   const person=data.people.find(p=>p.id===row.person_id)?.name;
   const account=data.accounts.find(a=>a.id===row.account_id)?.name;
@@ -207,10 +210,15 @@ function DraftFace({data}:{data:Dossier}){
   return <div className={s.facePreview} ref={host}><ChequeFace row={draft} data={data}/></div>
 }
 
-export default function Cheques({reloadProject,data,db,ledger,busy,run,say,markDraft,refreshKey}:Props){
+export default function Cheques({openPerson,reloadProject,data,db,ledger,busy,run,say,markDraft,refreshKey}:Props){
   const ask=useConfirmation();
   const [leaf,setLeaf]=useState<{account:string;num:string}>();
   const [rows,setRows]=useState<Row[]>();
+  const [direction,setDirection]=useState<Row['direction']>('issued');
+  const [term,filter]=useState('');
+  const people=new Map(data.people.map(p=>[p.id,p]));
+  const group=rows?.filter(r=>r.direction===direction);
+  const visible=group?.filter(r=>includesFa([people.get(r.person_id)?.name,r.payee_name].join(' '),term.trim()));
   const [error,fail]=useState('');
   const [open,setOpen]=useState('');
   const [tick,refresh]=useState(0);
@@ -222,23 +230,34 @@ export default function Cheques({reloadProject,data,db,ledger,busy,run,say,markD
   }
   useEffect(()=>{
     let active=true;
-    db.from('cheques').select('id,bank,account_id,issued_on,direction,amount_rial::text,person_id,description,due_date,payee_name,cheque_number,cheque_photo,sayad_registered,status,details_version,sayad_no')
-      .eq('ledger_id',ledger).is('voided_at',null).order('due_date').returns<Row[]>().then(({data,error})=>{
+    async function load(){
+      const all:Row[]=[];
+      while(active){
+        const {data,error}=await db.from('cheques').select(chequeColumns)
+          .eq('ledger_id',ledger).is('voided_at',null).order('due_date').order('id')
+          .range(all.length,all.length+499).returns<Row[]>();
         if(!active)return;
-        if(error)fail('دریافت فهرست چک‌ها ممکن نشد.');
-        else setRows(data);
-      });
+        if(error)return fail('دریافت فهرست چک‌ها ممکن نشد.');
+        all.push(...data);
+        if(data.length<500)return setRows(all);
+      }
+    }
+    void load();
     return ()=>{active=false};
   },[db,ledger,tick,refreshKey]);
   function done(message:string){
     mark(false);setLeaf(undefined);setOpen('');fail('');say(message);refresh(x=>x+1);
   }
-  return <>
-    <Books {...{db,ledger,rows}} refresh={reloadProject} people={data.people} issue={async(account,num)=>{
+  return <RecordTabs<Row['direction']> label="نوع چک" tabs={[[ 'issued','چک‌های صادره'],['received','چک‌های دریافتی']]} active={direction} change={async next=>{
+    if(busy||dirty&&!await ask())return;
+    mark(false);setOpen('');setLeaf(undefined);setDirection(next);if(rows)fail('');
+  }}>
+    <NameSearch label="جست‌وجوی نام طرف چک یا ذی‌نفع" value={term} change={filter} disabled={!!open}/>
+    <div hidden={direction!=='issued'}><Books {...{db,ledger,rows}} refresh={reloadProject} people={data.people} issue={async(account,num)=>{
       if(busy||dirty&&!(await ask()))return;
       mark(false);setLeaf({account,num});setOpen('new');fail('');
       requestAnimationFrame(()=>document.getElementById('new-cheque')?.scrollIntoView({block:'start'}));
-    }}/>
+    }}/></div>
     <section className="glass panel">
       <div className={s.heading}><h2>چک‌های پروژه</h2>
         <button disabled={busy} onClick={()=>toggle('new')}>{open==='new'?'انصراف':'ثبت چک جدید'}</button>
@@ -255,13 +274,14 @@ export default function Cheques({reloadProject,data,db,ledger,busy,run,say,markD
         run(async()=>{
           const {error}=await db.from('cheques').insert(payload);
           if(error)return fail(error.code==='23505'?'این شماره برگ یا شناسهٔ صیادی قبلاً ثبت شده است.':'ثبت چک انجام نشد. اطلاعات و اتصال را بررسی کنید.');
+          setDirection(values.direction==='received'?'received':'issued');filter('');
           done('چک ثبت اولیه شد. مشخصات باقی‌مانده را تکمیل کنید.');
         });
       }}>
         {!data.people.length&&<p>ابتدا در بخش «اشخاص» پروندهٔ طرف چک را بسازید.</p>}
         {!data.accounts.length&&<p>برای چک صادره، ابتدا در «حساب‌ها» حساب اضافه کنید.</p>}
         <div className={s.chequeComposer}>
-          <div className={s.chequeInputs}><ChequeFields data={data} leaf={leaf}/></div>
+          <div className={s.chequeInputs}><ChequeFields data={data} leaf={leaf} initialDirection={direction}/></div>
           <DraftFace data={data}/>
         </div>
         <button type="submit" disabled={busy}>ثبت اولیهٔ چک</button>
@@ -269,13 +289,14 @@ export default function Cheques({reloadProject,data,db,ledger,busy,run,say,markD
       {error&&<strong role="alert">{error}</strong>}
       {error&&!open&&<button onClick={()=>{fail('');refresh(x=>x+1)}}>تلاش دوباره</button>}
       {!rows&&!error&&<p role="status">در حال دریافت چک‌ها…</p>}
-      {rows&&<p>{rows.length?toPersianDigits(rows.filter(r=>!complete(r)).length)+' چک نیازمند تکمیل مشخصات است.':'هنوز چکی در این پروژه ثبت نشده است.'}</p>}
+      {visible&&<p role="status">{visible.length?toPersianDigits(visible.length)+' چک · '+toPersianDigits(visible.filter(r=>!complete(r)).length)+' مورد نیازمند تکمیل':group?.length?'چکی با این نام پیدا نشد.':'هنوز چکی در این بخش ثبت نشده است.'}</p>}
     </section>
-    {rows?.length===0&&!open&&<ChequeFace row={{}} data={data}/>}
+
     <div className={s.chequeGrid}>
-    {rows?.slice().sort((a,b)=>Number(complete(a))-Number(complete(b))).map(row=>{
+    {visible?.slice().sort((a,b)=>Number(complete(a))-Number(complete(b))).map(row=>{
       return <article className={'glass panel '+s.chequeEntry} key={row.id} data-expanded={open===row.id}>
         <ChequeFace row={row} data={data}/>
+        {people.has(row.person_id)&&<button className={s.ghost} onClick={()=>openPerson(row.person_id)}>پروندهٔ {people.get(row.person_id)?.name} ‹</button>}
         <div className={s.heading}>
           <span className={s.tag}>{complete(row)?'مشخصات کامل':'نیازمند تکمیل'}</span>
           {row.sayad_no&&<small>شناسهٔ صیاد <bdi dir="ltr">{toPersianDigits(row.sayad_no)}</bdi></small>}
@@ -286,5 +307,5 @@ export default function Cheques({reloadProject,data,db,ledger,busy,run,say,markD
       </article>;
     })}
     </div>
-  </>;
+  </RecordTabs>;
 }

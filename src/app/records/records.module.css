@@ -224,3 +224,19 @@ body:has(.shell),body:has(.loading){margin:0}
 .chequeFace>small{border-top:1px dashed var(--field-border);padding-top:10px}
 @media(max-width:900px){.facePreview{position:static}}
 @media(max-width:360px){.faceInfo{grid-template-columns:1fr}}
+.recordTabs{
+  display:flex;flex-wrap:wrap;justify-self:start;gap:3px;
+  inline-size:fit-content;max-inline-size:100%;box-sizing:border-box;
+  padding:3px;border:1px solid var(--field-border);border-radius:16px;background:var(--glass-soft)
+}
+.root .recordTabs button{
+  flex:none;width:fit-content;min-height:44px;padding:6px clamp(10px,1.4vw,18px);
+  font-size:13px;line-height:1.7;border:1px solid transparent;border-radius:12px;
+  background:transparent;color:var(--muted);box-shadow:none
+}
+.root .recordTabs button[aria-selected=false]:hover{background:var(--glass-hover);color:var(--fg);border-color:transparent}
+.root .recordTabs button[aria-selected=true]{background:var(--accent);color:var(--accent-ink);border-color:transparent}
+.root .recordTabs button:focus-visible{outline:2px solid var(--accent-text);outline-offset:1px}
+.recordPanel{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;min-width:0}
+.recordPanel input[type=search]{flex:1 1 200px;min-width:0}
+.linkedAccount{display:grid;gap:6px;min-width:0}

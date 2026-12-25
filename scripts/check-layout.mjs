@@ -33,6 +33,17 @@ async function measure(label,scope='.main'){
     const problems=[];
     if(document.documentElement.scrollWidth>innerWidth+1)problems.push('page '+document.documentElement.scrollWidth);
     if(!root)return ['missing '+selector];
+    for(const list of root.querySelectorAll('[role=tablist]')){
+      const panel=list.nextElementSibling;
+      if(!list.clientWidth||!panel?.matches('[role=tabpanel]'))continue;
+      const group=list.getBoundingClientRect(),area=panel.getBoundingClientRect();
+      const tabs=list.querySelectorAll('[role=tab]');
+      if(Math.abs(group.right-area.right)>2)problems.push('RTL tab alignment');
+      if(tabs.length===2&&area.width>600&&group.width>area.width*.75)problems.push('stretched tabs');
+      for(const tab of tabs){
+        if(tab.offsetHeight<44||tab.scrollHeight>tab.clientHeight+1)problems.push('tab size '+tab.textContent);
+      }
+    }
     for(const el of [root,...root.querySelectorAll('*')]){
       if(!el.clientWidth||el.closest('[hidden],.sr-only,.skip-link')||el.matches('svg *,input,textarea,select,option'))continue;
       const css=getComputedStyle(el);
@@ -69,7 +80,12 @@ if(width===390||width===961){
   assert.equal(await scheme(),theme);
 }
 await p.addInitScript(([h,s])=>localStorage.setItem('sb-'+h.split('.')[0]+'-auth-token',JSON.stringify(s)),[host,session]);
-let audio;
+// The inbox preloads a selected voice before any recording has taken place.
+let audio=Buffer.alloc(8044,128);
+audio.write('RIFF');audio.writeUInt32LE(8036,4);audio.write('WAVEfmt ',8);
+audio.writeUInt32LE(16,16);audio.writeUInt16LE(1,20);audio.writeUInt16LE(1,22);
+audio.writeUInt32LE(8000,24);audio.writeUInt32LE(8000,28);audio.writeUInt16LE(1,32);audio.writeUInt16LE(8,34);
+audio.write('data',36);audio.writeUInt32LE(8000,40);
 let approved;
 let dashboard=true;
 let personAttempts=0;
@@ -81,6 +97,13 @@ let reportAttempt=0,slow=false,finishSlow;
 let scenario=width===390?'missing':width===1600?'project':'clear';
 await p.route('https://'+host+'/**',async r=>{
 const path=new URL(r.request().url()).pathname.split('/').pop();
+const params=new URL(r.request().url()).searchParams;
+if(path==='work_logs'||(path==='transactions'&&params.has('person_id'))){
+  const work=path==='work_logs',out=params.get('amount_rial')==='lt.0';
+  const match=params.get(work?'crew_person_id':'person_id')==='eq.'+newPerson.id&&params.get('ledger_id')==='eq.'+id&&params.get('voided_at')==='is.null';
+  return r.fulfill({json:!match?[]:work?[{id,work_date:'2026-12-01',description:'کار دیوار',headcount:2,total_rial:'10000',paid:false}]:
+    [{id,occurred_on:'2026-12-02',description:out?'پرداخت مزد':'دریافت وجه',amount_rial:out?'-3000':'4000'}]});
+}
 if(path==='accounts'||path==='cheque_books'||path==='cheques'){
   const rows=path==='accounts'?banks:path==='cheques'?issued:books;
   if(r.request().method()==='POST'){
@@ -95,6 +118,7 @@ if(path==='accounts'||path==='cheque_books'||path==='cheques'){
     return r.fulfill({json:rows.filter(a=>(!owner||(owner==='neq.person'?a.ownership!=='person':owner==='eq.'+a.ownership))&&
       (!person||person==='eq.'+a.holder_person_id))});
   }
+  if(path==='cheques'&&params.has('person_id'))return r.fulfill({json:rows.filter(row=>'eq.'+row.person_id===params.get('person_id'))});
   return r.fulfill({json:rows});
 }
 if(path==='bank_suggestion')return r.fulfill({json:banks[2]&&r.request().postDataJSON().p_account===banks[2].id?[{suggested_iban:'IR123456789012345678901234'}]:[]});
@@ -107,7 +131,7 @@ if(path==='dossier'&&r.request().postDataJSON()?.p_request?.action==='add'){
   return r.fulfill({json:{id:newPerson.id}});
 }
 if(path==='dossier'&&personAttempts===2&&['history','queue','people'].includes(r.request().postDataJSON()?.p_request?.action)){
-  return r.fulfill({json:{project:name,people:[{id,name},newPerson],items:[],entries:[],accounts:banks,stages:[]}});
+  return r.fulfill({json:{project:name,people:[{id,name},newPerson,...(issued.length===2?[{...newPerson,id:'same-name',role:'مهندس'}]:[])],items:[],entries:[],accounts:banks,stages:[]}});
 }
 if(path==='dossier'&&r.request().postDataJSON()?.p_request?.action==='report'&&!r.request().postDataJSON().p_request.topic)
   return r.fulfill({json:{project:name,people:[{id,name}],work:{progress:[],balances:[],tasks:[],due:[],stock:[]}}});
@@ -122,7 +146,7 @@ if(path==='dossier'&&r.request().postDataJSON()?.p_request?.topic){
       tasks:[{person:'aaaaaaaa',title:'بازدید',due:'2026-03-17',late:true,done:false}],stock:[],balances:[],due:[]}}}).catch(()=>{});
 }
 if(path==='report_sources')return r.fulfill({json:[{id,day:'2026-03-01',source:'obligation',amount:'115000000'}]});
-if(path==='voice.webm'&&audio)return r.fulfill({body:audio,contentType:'audio/webm'});
+if(path==='voice.webm'&&audio)return r.fulfill({body:audio,contentType:audio.toString('ascii',0,4)==='RIFF'?'audio/wav':'audio/webm'});
 if(path==='dossier'&&r.request().postDataJSON()?.p_request?.action==='file')return r.fulfill({json:'fixture/voice.webm'});
 if(path==='dossier'&&r.request().postDataJSON()?.p_request?.action==='confirm'){
   approved=r.request().postDataJSON().p_request;
@@ -379,14 +403,14 @@ for(const [title,selector] of [['ربات‌ها','#telegram-token'],['پیام�
     await capture('recording');
     await tap(button('توقف ضبط'));
     const preview=p.locator('[data-phase=idle] audio');
-    await preview.waitFor({timeout:3000});
+    await button('پخش پیش‌نمایش').waitFor({timeout:3000});
     await measure('preview');
     audio=Buffer.from(await preview.evaluate(async el=>Array.from(new Uint8Array(await (await fetch(el.src)).arrayBuffer()))));
     assert(audio.length>1000);
     await tap(button('ضبط دوباره'));
     await live.waitFor({timeout:4000});
     await tap(button('لغو ضبط'));
-    await preview.waitFor({timeout:3000});
+    await button('پخش پیش‌نمایش').waitFor({timeout:3000});
     let uploaded=false;
     await p.route('**/api/records',r=>{
       uploaded=r.request().postDataBuffer()?.includes('filename="voice.webm"');
@@ -444,13 +468,22 @@ for(const [title,selector] of [['ربات‌ها','#telegram-token'],['پیام�
     await p.keyboard.press('Escape');
     await p.getByRole('button',{name:/ملت.*جزئیات/}).waitFor();
     assert.equal(await p.getByRole('button',{name:/تجارت|بانک اول/}).count(),0);
+    await tap(p.getByRole('tab',{name:'حساب‌های اشخاص'}));
+    await p.getByRole('button',{name:/تجارت.*جزئیات/}).waitFor();
+    assert.equal(await p.getByRole('button',{name:/ملت.*جزئیات/}).count(),0);
+    await measure('partner accounts');
+    await capture('partner-accounts');
     await open();
     await tap(p.locator('.nav button[title="اشخاص"]'));
+    await p.getByLabel('جست‌وجوی اشخاص').fill('محمدي');
     await tap(p.getByRole('button',{name:/رضا محمدی/}));
-    const profile=p.getByRole('dialog',{name:newPerson.name});
-    await profile.getByText('تجارت',{exact:true}).waitFor();
-    assert.equal(await profile.getByText(/ملت|بانک اول/).count(),0);
-    await tap(profile.getByRole('button',{name:/مشاهده پرونده/}));
+    await p.getByRole('tab',{name:'اطلاعات و حساب‌ها'}).waitFor();
+    await measure('person tabs');
+    for(const [tab,description] of [['کارکرد','کار دیوار'],['پرداختی‌ها','پرداخت مزد'],['دریافتی‌ها','دریافت وجه']]){
+      await tap(p.getByRole('tab',{name:tab,exact:true}));
+      await p.getByText(description,{exact:true}).waitFor();
+    }
+    await tap(p.getByRole('tab',{name:'اطلاعات و حساب‌ها'}));
     const section=p.locator('section').filter({has:p.getByRole('heading',{name:'حساب‌های بانکی شخص'})}).last();
     await section.getByRole('button',{name:/تجارت/}).waitFor();
     assert.equal(await section.getByText(/ملت|بانک اول/).count(),0);
@@ -569,6 +602,17 @@ for(const [title,selector] of [['ربات‌ها','#telegram-token'],['پیام�
     assert.equal(issued[1].direction,'received');
     assert.equal(issued[1].account_id,null);
     assert.equal(issued[1].cheque_number,'0011');
+    assert.equal(await p.getByRole('heading',{name:'دسته‌چک‌ها'}).count(),0);
+    const search=p.getByLabel('جست‌وجوی نام طرف چک یا ذی‌نفع');
+    await search.fill('گیرنده');
+    await saved.waitFor();
+    await search.fill('ناشناس');
+    await p.getByText('چکی با این نام پیدا نشد.').waitFor();
+    await tap(p.getByRole('tab',{name:'چک‌های صادره'}));
+    await p.getByRole('button',{name:/۰۰۱۱ ✓/}).waitFor();
+    await search.fill('محمدي');
+    await p.getByRole('group',{name:'مشخصات چک'}).waitFor();
+    await search.clear();
     await tap(p.getByRole('button',{name:'برگ بعدی'}));
     await tap(p.getByRole('button',{name:'ثبت چک روی این برگ'}));
     await form.locator('[name=description]').fill('پیش‌نویس');
@@ -576,6 +620,16 @@ for(const [title,selector] of [['ربات‌ها','#telegram-token'],['پیام�
     await tap(prompt.getByRole('button',{name:'خروج بدون ذخیره'}));
     await form.waitFor({state:'detached'});
     assert.equal(issued.length,2);
+    if(width===390){
+      await tap(p.getByRole('button',{name:/پروندهٔ رضا محمدی/}));
+      await tap(p.getByRole('tab',{name:'چک‌ها',exact:true}));
+      await p.getByRole('group',{name:'مشخصات چک'}).nth(1).waitFor();
+      await measure('person cheques');
+      await capture('person-cheques');
+      await pickValue(p.getByLabel('تغییر شخص',{exact:true}),'same-name');
+      await p.getByText('چکی ثبت نشده است.').waitFor();
+      assert.equal(await p.getByRole('group',{name:'مشخصات چک'}).count(),0);
+    }
     if(width===1350){
       await tap(p.getByRole('button',{name:'ثبت چک جدید'}));
       await form.locator('[name=description]').fill('آزمون بازگشت');

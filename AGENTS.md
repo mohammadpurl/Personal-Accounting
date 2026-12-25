@@ -18,6 +18,12 @@ For user-facing changes use five independent review perspectives. Ask reviewers 
 - Senior product manager verifies the workflow against the user's goals and distinguishes a configured feature from a working integration.
 - Senior QA checks success, error and retry paths, including real browser views on phones and desktops. Clearly separate simulated and live checks.
 
+## Visual design
+
+- Keep the interface minimal and refined across the project. Use the project's theme, restrained accents, clear Persian typography and consistent spacing.
+- Size tabs and grouped filters to their labels. Align them to the right in RTL layouts, highlight the active choice clearly and allow wrapping on small screens. Keep touch targets at least 44px high and keyboard focus visible.
+- For inboxes and activity lists, use compact desktop type (13–14px headings, 12–13px content, 11–12px metadata). Group related actions on one line when space allows. Use a single surface for each message, with playback and download together and the transcript immediately below. Verify short and long transcripts, both themes and narrow phones before shipping changes.
+
 ## Shared form controls
 
 - Never use a native HTML select anywhere in this project, including modals, filters and mobile views. Use the shared Dropdown in src/components/ui.tsx or its FormDropdown wrapper. Extend the shared component for missing behavior.
