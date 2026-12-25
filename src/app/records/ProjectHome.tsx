@@ -8,7 +8,7 @@ import {formatJalali} from '@/lib/jalali';
 import {Icon} from '@/components/ui';
 
 type Project = {db:SupabaseClient; ledger:string};
-type Props = Project & {reviews:(refresh:()=>void)=>React.ReactNode;go:(tab:'followups'|'accounts'|'reports'|'inbox'|'people'|'cheques',filter?:'tasks'|'ready')=>void; pending?:number|null;retryPending:()=>void};
+type Props = Project & {reviews:(refresh:()=>void)=>React.ReactNode;go:(tab:'followups'|'accounts'|'reports'|'cheques',filter?:'tasks'|'ready')=>void; pending?:number|null;retryPending:()=>void};
 type Transaction = {id:string; description:string; amount_rial:string; occurred_on:string};
 
 import {Skeleton} from '@/components/loading';
@@ -51,6 +51,11 @@ export default function ProjectHome({db,ledger,go,pending,retryPending,reviews}:
   const [error,setError]=useState(false);
   const [retry,setRetry]=useState(0);
   const [expanded,expand]=useState(false);
+  useEffect(()=>{
+    const refresh=()=>setRetry(n=>n+1);
+    window.addEventListener('assistant-confirmed',refresh);
+    return ()=>window.removeEventListener('assistant-confirmed',refresh);
+  },[]);
   const [missing,setMissing]=useState<number|null>();
   useEffect(()=>{
     let active=true;
@@ -81,7 +86,7 @@ export default function ProjectHome({db,ledger,go,pending,retryPending,reviews}:
   const [amount,scale]=balance==null?[]:formatShortToman(balance).split(' ');
   return <div className="overview">
     <section className="summary-strip glass" aria-label="خلاصهٔ پروژه">
-      <button onClick={()=>go('accounts')}>
+      <button onClick={()=>go('accounts')} aria-label={balance===null?'افزودن حساب':undefined}>
         <span><Icon name="wallet"/>موجودی پروژه</span>
         <b>{balance===undefined?'—':balance===null?'افزودن حساب':<><bdi dir="ltr">{amount}</bdi> <small>{scale && scale+' '}تومان</small></>}</b>
       </button>
@@ -101,16 +106,6 @@ export default function ProjectHome({db,ledger,go,pending,retryPending,reviews}:
     {pending===null&&<div className="dashboard-error" role="alert">تعداد پیام‌های منتظر تأیید دریافت نشد.
       <button className="btn sm" onClick={retryPending}>تلاش دوباره</button></div>}
     <div className="home-columns">
-      <section className="glass quick-entry">
-        <div>
-          <h2>{balance===null?'شروع ثبت در پروژه':'ثبت در پروژه'}</h2>
-          <p>رسید، متن یا ویس بفرستید. ثبت نهایی با تأیید شما انجام می‌شود.</p>
-        </div>
-        <div className="entry-actions">
-          {balance===null&&<button className="btn" onClick={()=>go('accounts')}>افزودن حساب</button>}
-          <button className="btn primary" onClick={()=>go('inbox')}><Icon name="plus"/>ارسال رسید یا متن</button>
-        </div>
-      </section>
       <section className="glass">
         <header><h2><Icon name="check-board"/>کارها و سررسیدها</h2>{followups.length>3?<button onClick={()=>expand(!expanded)} aria-expanded={expanded}>{expanded?'نمایش کمتر':'نمایش همه'}</button>:<button onClick={()=>go('reports')}>گزارش پروژه</button>}</header>
         {(error||missing===null)&&<p role="alert">بخشی از اطلاعات پروژه در دسترس نیست. <button className="btn sm" onClick={()=>{setError(false);setRetry(n=>n+1)}}>تلاش دوباره</button></p>}

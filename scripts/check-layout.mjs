@@ -171,7 +171,7 @@ await previews.nth(4).waitFor();
 assert.equal(await previews.count(),5);
 await measure('review list');
 const cards=await p.locator('.home-columns > section').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().top));
-assert.equal(cards.length,3);
+assert.equal(cards.length,2);
 const lane=await p.locator('.home-columns').boundingBox();
 const reviews=await previews.first().evaluate(n=>n.closest('section').getBoundingClientRect().toJSON());
 assert(Math.abs(reviews.width-lane.width)<1 && reviews.top>=lane.y+lane.height);
@@ -314,7 +314,7 @@ if(width>960){
 }else{
   await tap(p.locator('.drawer-close'));await p.waitForTimeout(400);await open();
 }
-for(const [title,selector] of [['ربات‌ها','#telegram-token'],['پیام‌ها','article'],['اشخاص',null],['حساب‌ها','.overview'],['چک‌ها','section h2'],['گزارش‌ها','input[name=question]'],['داشبورد','.summary-strip']]){
+for(const [title,selector] of [['ربات‌ها','#telegram-token'],['پیام‌ها','[data-request]'],['اشخاص',null],['حساب‌ها','.overview'],['چک‌ها','section h2'],['گزارش‌ها','input[name=question]'],['داشبورد','.summary-strip']]){
   await tap(p.locator('.nav button[title="'+title+'"]'));
   if(!selector)await p.getByRole('button',{name:'شخص جدید'}).waitFor();
   else await p.locator(selector).first().waitFor();
@@ -351,6 +351,7 @@ for(const [title,selector] of [['ربات‌ها','#telegram-token'],['پیام�
   }
   if(title==='پیام‌ها'&&[135,390,1600].includes(width)){
     const button=name=>p.getByRole('button',{name,exact:true});
+    await tap(button('ارسال پیام و تنظیمات'));
     const text=p.locator('textarea[name=text]');
     let submissions=0;
     await p.route('**/api/records',r=>{submissions++;return r.fulfill({status:503})});
@@ -389,7 +390,7 @@ for(const [title,selector] of [['ربات‌ها','#telegram-token'],['پیام�
     let uploaded=false;
     await p.route('**/api/records',r=>{
       uploaded=r.request().postDataBuffer()?.includes('filename="voice.webm"');
-      return r.fulfill({status:200,json:{}});
+      return r.fulfill({status:200,json:{id}});
     });
     await tap(button('ارسال برای بررسی'));
     await preview.waitFor({state:'detached',timeout:4000});
@@ -404,10 +405,14 @@ for(const [title,selector] of [['ربات‌ها','#telegram-token'],['پیام�
     assert((await transcript.innerText()).length<=221);
   }
   if(title==='داشبورد'&&[390,1600].includes(width)){
-    await tap(p.locator('.capture-top'));
-    await p.locator('[data-phase=live]').waitFor({timeout:4000});
-    await tap(p.getByRole('button',{name:'لغو ضبط'}));
-    await p.locator('[data-phase=idle]').waitFor({timeout:4000});
+    const assistant=p.getByRole('dialog',{name:'دستیار دفتر پروژه'});
+    await tap(p.locator('[data-assistant-launcher]'));
+    await assistant.locator('[data-phase=idle]').waitFor();
+    await tap(assistant.getByRole('button',{name:'ضبط ویس'}));
+    await assistant.locator('[data-phase=live]').waitFor({timeout:4000});
+    await tap(assistant.getByRole('button',{name:'لغو ضبط'}));
+    await assistant.locator('[data-phase=idle]').waitFor({timeout:4000});
+    await tap(assistant.getByRole('button',{name:'کوچک کردن دستیار'}));
   }
   if(title==='حساب‌ها'&&[390,1350].includes(width)){
     await tap(p.getByRole('button',{name:/حساب جدید/}));

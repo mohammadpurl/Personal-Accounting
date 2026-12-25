@@ -1,12 +1,41 @@
 .launch,.panel{font:inherit;color:#f3f6fc;background:#101c30;box-shadow:0 12px 42px #07162440,0 3px 9px #07162424}
-.launch{position:fixed;z-index:31;bottom:calc(22px + env(safe-area-inset-bottom));left:max(20px,env(safe-area-inset-left));display:grid;place-items:center;width:62px;height:62px;border-radius:50%;border:2px solid #f0d7a9;outline:4px solid #8bdcc82e;background:linear-gradient(145deg,#203954,#0b1627);transition:translate .2s}
-.launch[data-draft]::after{content:'';position:absolute;right:0;top:0;width:13px;height:13px;border-radius:50%;background:#72dfce;border:2px solid #101c30}
-@media (hover:hover) and (prefers-reduced-motion:no-preference){.launch:hover{translate:0 -4px}}
+.launch{
+  position:fixed;z-index:31;bottom:calc(24px + env(safe-area-inset-bottom));left:max(24px,env(safe-area-inset-left));
+  display:grid;place-items:center;width:64px;height:64px;padding:0;border-radius:50%;cursor:pointer;
+  border:1.5px solid #ebca90;background:radial-gradient(circle at 35% 20%,#29435e,#101e33 60%,#081224);
+  box-shadow:inset 0 0 0 3px #0b172b,0 5px 16px #0b22354a,0 0 0 5px #ccb17b1c;
+}
+.launch>svg{width:78%;height:78%;margin-top:4px}
+.orbit,.hint,.launch::after{position:absolute;pointer-events:none}
+.orbit{inset:-7px;border:1px solid #cea4616b;border-radius:50%}
+.orbit::before,.orbit::after{content:'';position:absolute;width:9px;aspect-ratio:1;background:#d6a352;clip-path:polygon(50% 0,62% 37%,100% 50%,62% 63%,50% 100%,38% 63%,0 50%,38% 37%)}
+.orbit::before{top:8%;left:10%}
+.orbit::after{bottom:8%;right:10%;background:#52c7b5}
+.launch[data-draft]::after{content:'';right:0;top:0;width:13px;height:13px;border-radius:50%;background:#72dfce;border:2px solid #101c30}
+.hint{left:calc(100% + 15px);top:50%;translate:0 -50%;white-space:nowrap;background:#112139;color:#fff;border:1px solid #ffffff26;padding:8px 15px;border-radius:22px;font-size:13px;font-weight:600;box-shadow:0 5px 15px #07172b2b;opacity:0}
+.launch:focus-visible .hint{opacity:1!important}
+@media (hover:hover){.launch:hover .hint{opacity:1!important}}
+@keyframes invite{0%,100%{opacity:0;transform:translateX(-8px)}12%,84%{opacity:1;transform:none}}
+@keyframes draw{0%,100%{stroke-dashoffset:0}28%{stroke-dashoffset:1}82%{stroke-dashoffset:0}}
+@keyframes glint{0%,100%{transform:scale(1)}35%{transform:scale(1.25);filter:drop-shadow(0 0 4px #ffd692)}70%{transform:scale(.9)}}
+@keyframes orbit{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:no-preference){
+  .launch:not([data-open],[data-draft]) .orbit{animation:orbit 4s ease-in-out}
+  .launch:not([data-open],[data-draft]) .page{stroke-dasharray:1;animation:draw 2.7s ease-in-out}
+  .launch:not([data-open],[data-draft]) .star{transform-origin:center;transform-box:fill-box;animation:glint 2.7s ease-in-out}
+  .launch .hint{animation:invite 4s .3s}
+  .launch:is([data-open],[data-draft]) .hint{visibility:hidden}
+  .launch[data-draft]:focus-visible .hint{visibility:visible}
+  @media(hover:hover){.launch[data-draft]:hover .hint{visibility:visible}}
+  .launch:is(:hover,:focus-visible) .orbit{animation:orbit 2.8s ease-out}
+}
 :global(.app):has(.launch) :global(.page){padding-bottom:calc(104px + env(safe-area-inset-bottom))}
 @media (min-width:311px) and (max-width:960px) and (min-height:480px){
-  .launch{bottom:calc(83px + env(safe-area-inset-bottom));width:55px;height:55px;left:14px}
-  :global(.app):has(.launch) :global(.page){padding-bottom:calc(152px + env(safe-area-inset-bottom))}
+  .launch{bottom:calc(8px + env(safe-area-inset-bottom));width:51px;height:51px;left:calc(9px + env(safe-area-inset-left))}
+  .hint{bottom:calc(100% + 17px);top:auto;left:2px;translate:none}
+  :global(.app):has(.launch) :global(.page){padding-bottom:0}
 }
+@media(max-width:310px){.hint{display:none}.launch{width:46px;height:46px;left:10px;bottom:12px}}
 :global(body):has(.panel[open]){overflow:hidden}
 .panel{position:fixed;inset:auto auto 20px 20px;margin:0;padding:0;width:456px;height:min(650px,100dvh - 40px);max-width:calc(100vw - 40px);max-height:none;overflow:auto;overscroll-behavior:contain;scroll-padding-top:86px;border:1px solid #38495d;border-radius:26px;font-size:14px;line-height:1.85;scrollbar-width:thin;scrollbar-color:#576d84 #101c30}
 .panel[open]{display:flex;flex-direction:column}

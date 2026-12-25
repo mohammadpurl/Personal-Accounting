@@ -795,3 +795,8 @@ input[type=search]::-webkit-search-cancel-button { -webkit-appearance: none; app
 .app-toast .toast-dismiss:hover{background:var(--glass-soft)}
 .toast.app-toast .toast-dismiss svg{color:var(--muted)}
 @media(max-width:960px){.toast.app-toast{bottom:calc(84px + env(safe-area-inset-bottom))}}
+@media(max-width:280px){
+  .toast.app-toast{inset-inline:4px;max-width:calc(100vw - 8px);max-height:24dvh;overflow:auto;flex-wrap:wrap;padding:6px;gap:2px}
+  .app-toast .toast-icon{display:none}
+  .app-toast .toast-msg{flex:1 1 100%}
+}

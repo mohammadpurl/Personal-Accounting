@@ -1,6 +1,6 @@
 'use client';
 
-import {useEffect,useId,useRef,useState,type RefObject} from 'react';
+import {useEffect,useId,useRef,useState} from 'react';
 import {Icon} from '@/components/ui';
 import {toPersianDigits} from '@/lib/money';
 import type {RecordItem} from '@/lib/dossier';
@@ -79,14 +79,14 @@ function Player({blob,autoplay=false}:{blob:Blob;autoplay?:boolean}){
 }
 
 type Props={
-  voice?:File; busy:boolean; startIntent:RefObject<boolean>;
+  voice?:File; busy:boolean;
   onChange:(file?:File)=>void; onRecording:(active:boolean)=>void;
 };
-export function VoiceRecorder({voice,busy,onChange,onRecording,startIntent}:Props){
+export function VoiceRecorder({voice,busy,onChange,onRecording}:Props){
   const [phase,setPhase]=useState<'idle'|'permission'|'live'|'finishing'>('idle');
   const [live,setLive]=useState<{stream:MediaStream;started:number}>();
   const [error,setError]=useState('');
-  const button=useRef<HTMLButtonElement>(null);
+
   const recorder=useRef<MediaRecorder|null>(null);
   const attempt=useRef({id:0});
   const panel=useRef<HTMLDivElement>(null);
@@ -95,17 +95,11 @@ export function VoiceRecorder({voice,busy,onChange,onRecording,startIntent}:Prop
   },[phase]);
   useEffect(()=>{
     const session=attempt.current;
-    const frame=requestAnimationFrame(()=>{
-      if(startIntent.current&&button.current){
-        startIntent.current=false;
-        button.current.click();
-      }
-    });
     return ()=>{
-      cancelAnimationFrame(frame);session.id++;
+      session.id++;
       recorder.current?.stream.getTracks().forEach(track=>track.stop());
     };
-  },[startIntent]);
+  },[]);
 
   function idle(){
     recorder.current=null;setLive(undefined);setPhase('idle');onRecording(false);
@@ -166,7 +160,7 @@ export function VoiceRecorder({voice,busy,onChange,onRecording,startIntent}:Prop
   return <div ref={panel} className={s.recorder} data-phase={phase}>
     {phase==='idle'?<>
       {voice&&<div className={s.preview}><b>ویس آمادهٔ ارسال</b><Player blob={voice}/></div>}
-      <button type="button" ref={button} className={s.start} disabled={busy} onClick={start}><Icon name="mic"/>{voice?'ضبط دوباره':'ضبط ویس'}</button>
+      <button type="button" className={s.start} disabled={busy} onClick={start}><Icon name="mic"/>{voice?'ضبط دوباره':'ضبط ویس'}</button>
       {voice&&<button type="button" disabled={busy} onClick={()=>onChange()}><Icon name="x"/>حذف ویس</button>}
     </>:<>
       {phase==='live'&&live?<><LiveSignal {...live}/>

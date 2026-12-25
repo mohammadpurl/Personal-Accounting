@@ -65,6 +65,7 @@ async function check(browser,width,height,mobile){
   };
   try{
     await p.goto(origin+'/inbox',{timeout:60000,waitUntil:'domcontentloaded'});
+    await click(p.getByRole('button',{name:'ارسال پیام و تنظیمات'}));
     await click(panel.locator('summary'));
     if(readFailure){
       await panel.getByText('خطای آزمایشی خواندن',{exact:false}).first().waitFor();

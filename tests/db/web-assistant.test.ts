@@ -23,12 +23,20 @@ it('preserves manual receipt metadata, invoice rows and cheque photo without pre
         type Result={item:{revision:string;files:{id:string}[];cards:{fields:Record<string,unknown>}[]}};
         const load=async()=>(await one<Result>(db,"select dossier($1,'{\"action\":\"queue\"}')->'items'->0 item",[ledger])).item;
         const item=await load();
+        const messages=async(status:string)=>one<Result>(db,"select dossier($1,$2)->'items'->0 item",
+          [ledger,JSON.stringify({action:'messages',kind,status,channel:'web'})]);
+        expect((await messages('open')).item.revision).toBe(item.revision);
         if(kind==='purchase')expect(item.cards[0].fields).toMatchObject({category_code:'purchase',line_items:[]});
         const payload={id,files:{[draft]:[item.files[0].id]},people:[kind==='transfer'?'project':person],edits:{[draft]:fields}};
         await db.query('select edit_proposal($1,$2)',[ledger,JSON.stringify({...payload,action:'save',revision:item.revision})]);
         const saved=await load();
         expect(saved.cards[0].fields).toMatchObject(fields);
         await db.query('select dossier($1,$2)',[ledger,JSON.stringify({...payload,action:'confirm',revision:saved.revision})]);
+        const table=kind==='purchase'?'documents':kind==='cheque'?'cheques':'transactions';
+        expect((await messages('confirmed')).item).toMatchObject({id,status:'confirmed',cards:[
+          {status:'accepted',result:{created:Array(kind==='transfer'?2:1).fill({table})}}
+        ]});
+        await expect(db.query('select dossier($1,$2)',[ledger,JSON.stringify({action:'restore_rejected',id})])).rejects.toThrow();
       });
       return path;
     };

@@ -87,6 +87,7 @@ async function check(browser,width,height,mobile){
   };
   try{
     await p.goto(origin+'/inbox',{timeout:60000});
+    await click(p.getByRole('button',{name:'ارسال پیام و تنظیمات'}));
     if(!mobile){
       const alert=p.getByRole('alert').filter({hasText:'وضعیت پردازش'});
       await alert.waitFor({timeout:20000});
@@ -141,6 +142,7 @@ async function check(browser,width,height,mobile){
     assert.equal(confirmed.edits[draft].bank_number,'0001234');
     assert.equal(confirmed.edits[draft].account_id,bank);
     assert.deepEqual(confirmed.files[draft],[file]);
+    await click(p.getByRole('button',{name:'ارسال پیام و تنظیمات'}));
     await p.locator('textarea[name=text]').fill(item.text);
     await p.locator('input[name=files]').setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:Buffer.from('fixture')});
     await click(p.getByRole('button',{name:'فاکتور خرید',exact:true}));

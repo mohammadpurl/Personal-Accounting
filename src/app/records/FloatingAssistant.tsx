@@ -2,12 +2,23 @@
 
 import {useEffect,useRef,useState,type ReactNode,type RefObject} from 'react';
 import type {SupabaseClient} from '@supabase/supabase-js';
-import {ProjectMark} from '@/components/project-mark';
+
 import {useConfirmation} from '@/components/confirm-dialog';
 import type {Dossier,RecordItem} from '@/lib/dossier';
 import {VoiceRecorder} from './Voice';
 import {invalidMessage,manualTypes,sendMessage,startDraft} from './intake';
 import s from './assistant.module.css';
+
+function AssistantMark(){
+  return <svg viewBox="0 0 64 64" width="44" height="44" aria-hidden="true" fill="none">
+    <g strokeLinecap="round" strokeLinejoin="round" strokeWidth="3.4">
+      <path className={s.page} pathLength="1" stroke="#80ecda" d="M30 51C23 44 16 43 6 43V17Q15 17 21 21M12 26v11q10 0 18 8"/>
+      <path className={s.page} pathLength="1" stroke="#f4d29c" d="M34 51Q40 45 47 44l8 5-1-7 4-1V17Q50 17 44 21M52 26v10q-10 0-18 9"/>
+    </g>
+    <path className={s.star} fill="#ffedc8" d="M32 4C33.7 17 35 19 45 22 35 24 34 27 32 39 30 27 29 24 19 22 29 19 30 17 32 4Z"/>
+    <path fill="#89edda" d="M45 6q.6 5 5 5-4.4.6-5 6-.6-5.4-5-6 4.4 0 5-5"/>
+  </svg>
+}
 
 type Request={action:string};
 type Props={
@@ -21,7 +32,7 @@ function Glyph({path}:{path:string}){
 
 export default function FloatingAssistant({db,ledger,project,busy,dirty:dirtyRef,changed,apply,review}:Props){
   const dialog=useRef<HTMLDialogElement>(null), input=useRef<HTMLInputElement>(null);
-  const intent=useRef(false),upload=useRef('');
+  const upload=useRef('');
   const ask=useConfirmation();
   const [open,setOpen]=useState(false),[large,expand]=useState(false);
   const [ai,mode]=useState<boolean>(),[attempt,retry]=useState(0);
@@ -72,6 +83,7 @@ export default function FloatingAssistant({db,ledger,project,busy,dirty:dirtyRef
     return ()=>{controller.abort();clearTimeout(timer)};
   },[open,id,notice,db,ledger,attempt,item,pending]);
 
+  const hint=draft?'ادامهٔ پیش‌نویس':id&&!notice?'ادامهٔ بررسی پیام':'ثبت با عکس، متن یا ویس';
   function edit(){upload.current='';fail('')}
   function close(){
     if(recording||working)return;
@@ -122,24 +134,28 @@ export default function FloatingAssistant({db,ledger,project,busy,dirty:dirtyRef
   const retryRead=readError&&<div role="alert">{readError} <button className={s.link} onClick={()=>{setReadError('');retry(n=>n+1)}}>تلاش دوباره</button></div>;
   return <>
     <button className={s.launch} data-assistant-launcher="" aria-label="باز کردن دستیار دفتر پروژه" aria-haspopup="dialog"
-      title="دستیار دفتر پروژه" data-draft={draft||!!id&&!notice||undefined}
+      aria-describedby="assistant-hint" data-open={open||undefined} data-draft={draft||!!id&&!notice||undefined}
       onClick={()=>{
         const live=document.querySelector<HTMLElement>('#content [data-phase]:not([data-phase=idle])');
         if(live){live.scrollIntoView({block:'center'});live.querySelector('button')?.focus();return}
         if(!id){mode(undefined);setReadError('')}
         dialog.current?.showModal();setOpen(true);
-      }}><ProjectMark/></button>
+      }}>
+      <span className={s.orbit} aria-hidden="true"/>
+      <AssistantMark/>
+      <span className={s.hint} id="assistant-hint">{hint}</span>
+    </button>
     <dialog data-assistant="" ref={dialog} className={s.panel} data-large={large} dir="rtl" aria-label="دستیار دفتر پروژه"
       onCancel={e=>{e.preventDefault();close()}}>
       <header className={s.bar}>
-        <ProjectMark/><div><strong>دستیار دفتر پروژه</strong><small title={project}>{project}</small></div>
+        <AssistantMark/><div><strong>دستیار دفتر پروژه</strong><small title={project}>{project}</small></div>
         <button aria-label={large?'اندازهٔ معمولی':'بزرگ کردن دستیار'} onClick={()=>expand(!large)}>
           <Glyph path={large?'M9 3v6H3m12 12v-6h6':'M9 4H4v5m11 11h5v-5M4 4l6 6m10 10-6-6'}/></button>
         <button aria-label="کوچک کردن دستیار" disabled={working||recording} onClick={close}><Glyph path="M6 6l12 12M6 18 18 6"/></button>
       </header>
       {!id?<div className={s.compose}>
         <div className={s.intro}>
-          <div className={s.seal}><ProjectMark/></div>
+          <div className={s.seal}><AssistantMark/></div>
           <h2>چی برات ثبت کنم؟</h2>
           <p>عکس رسید، چک یا فاکتور رو بفرست. می‌تونی توضیحاتت رو بنویسی یا ویس ضبط کنی.</p>
           <span>{ai===undefined?(readError?'':'در حال بررسی تنظیمات…'):ai?'پیشنهاد هوش مصنوعی · تأیید با شما':'ثبت دستی · نوع سند را بعد از ارسال انتخاب کن'}</span>
@@ -156,7 +172,7 @@ export default function FloatingAssistant({db,ledger,project,busy,dirty:dirtyRef
               onChange={e=>{edit();attach([...files,...Array.from(e.target.files||[])]);e.target.value=''}}/>
             <button title="افزودن پیوست" aria-label="افزودن پیوست" disabled={locked} onClick={()=>input.current?.click()}>
               <Glyph path="M20 11 11 20a6 6 0 0 1-8-9l9-9a4 4 0 0 1 6 6l-9 9a2 2 0 0 1-3-3l9-9"/></button>
-            <VoiceRecorder voice={voice} busy={locked} startIntent={intent} onChange={f=>{edit();record(f)}} onRecording={listen}/>
+            <VoiceRecorder voice={voice} busy={locked} onChange={f=>{edit();record(f)}} onRecording={listen}/>
             <button className={s.send} aria-label="ارسال پیام" title="ارسال پیام" disabled={locked||recording||!draft||ai===undefined} onClick={send}>
               <Glyph path="M12 20V4m-7 7 7-7 7 7"/></button>
           </div>

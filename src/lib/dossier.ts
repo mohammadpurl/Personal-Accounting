@@ -20,7 +20,7 @@ export function workLines(w:Work,people:Named[]){
     ...w.progress.map(x=>x.name+' · '+x.pct+'٪ · هزینه '+money(x.spent)+(x.budget&&BigInt(x.spent)>BigInt(x.budget)?' • بیش از بودجه':'')),
   ];
 }
-export type Card = {id:string;kind:string;fields:Record<string,string|number|boolean|string[]>;guess_reason:Record<string,string>};
+export type Card = {id:string;kind:string;result?:{created?:{table:string;id:string}[]}|null;fields:Record<string,string|number|boolean|string[]>;guess_reason:Record<string,string>};
 export type RecordItem = {id:string;revision:string;channel:string;date:string;status:string;text?:string;cards:Card[];
   files:{id:string;kind:string;transcript?:string;caption?:string;ocr?:string;duplicate:boolean}[]};
 export type Dossier = {project:string;people:Named[];accounts:Named[];stages:Named[];items:RecordItem[];work?:Work;

@@ -130,11 +130,15 @@ export function Dropdown({ options, disabled, ariaLabel, value, onChange, labell
 
 // ---------- dual-calendar date picker ----------
 
-export function DatePicker({ value, clearable, onChange, labelledBy, warn, invalid, placeholder = 'انتخاب تاریخ', today, title }: {
+export function DatePicker({ value, clearable, onChange, labelledBy, warn, invalid, placeholder = 'انتخاب تاریخ', today, title, range, disabled }: {
+  range?:{end:string;apply:(from:string,to:string)=>void}; disabled?:boolean;
   clearable?:boolean; value: string | undefined; onChange: (iso: string) => void; labelledBy?: string; warn?: boolean; invalid?: boolean; placeholder?: string; today: string; title?: string;
 }) {
   const id = useId();
   const [gregorian,setGregorian]=useState(false);
+  const [interval,setIntervalMode]=useState(false);
+  const [from,setFrom]=useState('');
+  const [to,setTo]=useState('');
   const fromIso=(iso:string,g=gregorian)=>{
     if(!g)return isoToJalali(iso);
     const [jy,jm,jd]=iso.split('-').map(Number);
@@ -183,24 +187,45 @@ export function DatePicker({ value, clearable, onChange, labelledBy, warn, inval
     else if (e.key === 'PageUp') { e.preventDefault(); focusGrid.current = true; shift(-1); }
     else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); }
   };
-  const sel = value ? fromIso(value) : undefined;
+  const ranging=!!range&&interval;
+  const applied=value&&range?.end?`از ${display(value)} تا ${display(range.end)}`:value?display(value):placeholder;
+  function pickDay(iso:string,d:number){
+    if(!ranging){onChange(iso);close(true);return}
+    setFocusD(d);
+    if(!from||to){setFrom(iso);setTo('')}
+    else if(iso<from){setTo(from);setFrom(iso)}
+    else setTo(iso);
+  }
 
   return (
     <div className={`dd${warn ? ' warn' : ''}${invalid ? ' err' : ''}`} ref={host}>
-      <button type="button" className="dd-btn" ref={btn} aria-haspopup="dialog" aria-expanded={open} id={`${id}-b`} data-invalid={invalid || undefined}
+      <button type="button" className="dd-btn" ref={btn} disabled={disabled} aria-haspopup="dialog" aria-expanded={open} id={`${id}-b`} data-invalid={invalid || undefined}
         aria-labelledby={labelledBy ? `${labelledBy} ${id}-b` : undefined}
-        onClick={() => { if (open) close(); else { const s = value ? fromIso(value) : t; setView({ jy: s.jy, jm: s.jm }); setFocusD(s.jd); focusGrid.current = true; setOpen(true); } }}>
-        <span className={`v${value ? '' : ' ph'}`}>{value ? display(value) : placeholder}</span>
+        onClick={() => {
+          if(open){close();return}
+          const s=value?fromIso(value):t;
+          setIntervalMode(!!range?.end);setFrom(range?.end?value||'':'');setTo(range?.end||'');
+          setView({jy:s.jy,jm:s.jm});setFocusD(s.jd);focusGrid.current=true;setOpen(true);
+        }}>
+        <span className={`v${value ? '' : ' ph'}`}>{applied}</span>
         <Icon name="calendar" size="sm" />
       </button>
       {open && (
         <div className="dd-pop dp" ref={pop} role="dialog" aria-label="انتخاب تاریخ" onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); } }}>
           {title && <div className="dp-field" aria-hidden="true">{title}</div>}
+          {range&&<div className="dp-modes" role="group" aria-label="نوع انتخاب تاریخ">
+            <button type="button" aria-pressed={!interval} onClick={()=>setIntervalMode(false)}>یک روز</button>
+            <button type="button" aria-pressed={interval} onClick={()=>setIntervalMode(true)}>بازهٔ تاریخ</button>
+          </div>}
+          {ranging&&<div className="dp-period" role="status">
+            <span>از {from?display(from):'تاریخ شروع'}</span>
+            <span>تا {to?display(to):'تاریخ پایان'}</span>
+          </div>}
           <div className="dp-modes">
             {clearable&&value&&<button type="button" onClick={()=>{onChange('');close(true)}}>پاک کردن</button>}
             {[false,true].map(g=><button type="button" key={String(g)} aria-pressed={g===gregorian} onClick={()=>{
               if(g===gregorian)return;
-              const day=fromIso(value||asIso({...view,jd:Math.min(focusD,len)}),g);
+              const day=fromIso((!ranging&&value)||asIso({...view,jd:Math.min(focusD,len)}),g);
               setGregorian(g);setView({jy:day.jy,jm:day.jm});setFocusD(day.jd);
             }}>{g?'میلادی':'شمسی'}</button>)}
           </div>
@@ -215,18 +240,23 @@ export function DatePicker({ value, clearable, onChange, labelledBy, warn, inval
             {Array.from({ length: len }, (_, i) => {
               const d = i + 1;
               const iso = asIso({ jy: view.jy, jm: view.jm, jd: d });
-              const isSel = !!sel && sel.jy === view.jy && sel.jm === view.jm && sel.jd === d;
+              const isSel=ranging?(iso===from||iso===to):iso===value;
+              const between=ranging&&iso>from&&iso<to;
               const isToday = t.jy === view.jy && t.jm === view.jm && t.jd === d;
               return (
                 <button key={d} type="button" data-d={d} data-iso={iso} tabIndex={d === Math.min(focusD, len) ? 0 : -1}
-                  className={`dp-day${isSel ? ' sel' : ''}${isToday ? ' today' : ''}`} aria-pressed={isSel}
+                  className={`dp-day${isSel ? ' sel' : ''}${isToday ? ' today' : ''}${between?' between':''}`} aria-pressed={isSel||between}
                   aria-label={`${display(iso)}${isToday ? '، امروز' : ''}`}
-                  onClick={() => { onChange(iso); close(true); }}>
+                  onClick={()=>pickDay(iso,d)}>
                   {gregorian?d:toPersianDigits(d)}
                 </button>
               );
             })}
           </div>
+          {range&&ranging&&<div className="dp-actions">
+            <button type="button" className="btn primary" disabled={!from||!to||disabled} onClick={()=>{range.apply(from,to);close(true)}}>اعمال بازه</button>
+            <button type="button" onClick={()=>close(true)}>انصراف</button>
+          </div>}
         </div>
       )}
     </div>

@@ -13,7 +13,7 @@ const session={access_token:[enc({alg:'HS256',typ:'JWT'}),enc({sub:user.id,exp,r
   token_type:'bearer',expires_in:3600,expires_at:exp,refresh_token:'fixture-only',user};
 
 async function check(browser,width,height,mobile){
-  const p=await browser.newPage({viewport:{width,height},isMobile:mobile,hasTouch:mobile,serviceWorkers:'block',reducedMotion:'reduce'});
+  const p=await browser.newPage({viewport:{width,height},isMobile:mobile,hasTouch:mobile,serviceWorkers:'block',reducedMotion:width===320?'reduce':'no-preference'});
   p.setDefaultTimeout(8000);
   const errors=[],attempts=[];
   p.on('pageerror',e=>errors.push(e.message));
@@ -70,7 +70,7 @@ async function check(browser,width,height,mobile){
         occurred_on:'2026-12-01',description:'نمونه پرداخت'},guess_reason:{}}];
     }
     const data={ledgers:[{id:ledger,name:project}],user,inbox_items:[],account_balances:[{balance_rial:'880000'}],
-      transactions:[{id,amount_rial:'10000',occurred_on:'2026-11-02',description:'TX_CHECK'}],
+      transactions:[{id,amount_rial:confirmations.length?'123456':'10000',occurred_on:'2026-11-02',description:confirmations.length?'رسید تأییدشده':'دریافت از مشتری'}],
       project_work:{tasks:[],progress:[],balances:[],stock:[],due:[]},
       dossier:{project,people:[{id:person,name:'مشتری نمونه'}],accounts:[{id:bank,name:'حساب نمونه'}],
         entries:[],stages:[],items:uploaded?[item]:[]}};
@@ -95,6 +95,23 @@ async function check(browser,width,height,mobile){
   try{
     await p.goto(origin+'/',{timeout:60000});
     await launch.waitFor({timeout:20000});
+    await p.locator('.home-columns').waitFor();
+    assert.equal(await p.locator('.capture-top,.quick-entry').count(),0);
+    assert.equal(await p.locator('.home-columns > section').count(),2);
+    assert.equal(await p.locator('[data-assistant-launcher]').count(),1);
+    if(mobile){
+      const bounds=await launch.boundingBox();
+      const more=await p.locator('.mobile-tabs button').last().boundingBox();
+      assert(bounds.x+bounds.width<=more.x&&bounds.y>=more.y-3);
+    }
+    const motion=await launch.evaluate(node=>node.getAnimations({subtree:true}).map(a=>a.effect.getTiming().iterations));
+    if(width===320)assert.equal(motion.length,0);
+    else assert(motion.length>0&&motion.every(n=>n===1));
+    if(process.env.QA_SHOTS){
+      await p.evaluate(()=>document.fonts.ready);
+      await p.waitForTimeout(800);
+      await snapshot('dashboard');
+    }
     await click(launch);
     const message=dialog.getByLabel('متن پیام');
     assert(await button('ارسال پیام').isDisabled());
@@ -145,6 +162,7 @@ async function check(browser,width,height,mobile){
     assert.equal(confirmations.length,0);
     await click(button('تأیید و ثبت'));
     await click(button('پیام جدید'));
+    await p.locator('.home-columns').getByText('رسید تأییدشده').waitFor({state:'attached'});
     assert.equal(confirmations.length,1);
     assert.equal(confirmations[0].id,id);
     assert.deepEqual(confirmations[0].people,[person]);
