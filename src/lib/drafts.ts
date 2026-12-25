@@ -5,6 +5,7 @@ import { formatJalali } from './jalali';
 import { formatShortToman } from './money';
 
 export const DOC_CATEGORIES = {
+  purchase:'فاکتور خرید',
   property: 'مدارک ملکی و حقوقی',
   municipality: 'شهرداری',
   drawings: 'نقشه‌ها',

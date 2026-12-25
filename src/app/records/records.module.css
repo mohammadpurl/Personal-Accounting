@@ -188,6 +188,12 @@ body:has(.shell),body:has(.loading){margin:0}
 .root :global(.form-control .dp-head button){padding:0;width:36px;min-height:36px}
 .root :global(.form-control .dd-search input){border:0;background:none;padding:4px;min-height:32px}
 .root .fields>label{align-content:start}
+.root fieldset.assistant{gap:10px;background:var(--glass-soft);padding:14px}
+.assistant legend{padding-inline:6px;font-size:15px;font-weight:800}
+.choices{display:flex;gap:8px;flex-wrap:wrap}
+.root .choices button{flex:1 1 128px;padding:8px 10px;font-size:14px}
+.root .choices button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.root .choices button[aria-pressed=true]::before{content:"✓"}
 .root .bankStack label{max-width:100%}
 
 .chequeComposer,.chequeGrid,.chequeInputs{display:grid;gap:16px;min-width:0;align-items:start}

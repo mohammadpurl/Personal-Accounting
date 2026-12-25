@@ -195,7 +195,7 @@ export function VoiceMessage({file,status,load}:{file:RecordItem['files'][number
       try{setAudio(await load())}catch{setFailed(true)}finally{setLoading(false)}
     }}><span aria-hidden="true">▶</span>{loading?'دریافت صدا…':failed?'تلاش دوباره برای پخش':'پخش ویس'}</button>}
     <b>متن ویس</b>
-    <p id={id}>{text?long&&!open?excerpt+'…':text:['processing','queued'].includes(status)?'در انتظار تبدیل صدا به متن…':'متن ویس در دسترس نیست.'}</p>
+    <p id={id}>{text?long&&!open?excerpt+'…':text:['processing','queued'].includes(status)?'در انتظار تبدیل صدا به متن…':'متن ویس در دسترس نیست. برای ثبت دستی، صدا را پخش کنید.'}</p>
     {long&&<button type="button" className={s.toggle} aria-expanded={open} aria-controls={id} onClick={()=>setOpen(!open)}>{open?'نمایش کمتر':'نمایش بیشتر'}</button>}
   </div>;
 }

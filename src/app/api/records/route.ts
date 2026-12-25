@@ -26,7 +26,7 @@ export async function POST(req:Request) {
   if(!z.uuid().safeParse(ledger).success||!z.uuid().safeParse(upload).success||text.length>8000||list.length>10||(!text.trim()&&!list.length&&!form.has('manifest'))) return new Response(null,{status:400});
   const {error}=await client.rpc('dossier',{p_ledger:ledger,p_request:{action:'people'}});
   if(error) return new Response(null,{status:403});
-  if(!form.has('manifest'))return intake(list,ledger,user.id,upload,text);
+  if(!form.has('manifest'))return intake(list,ledger,user.id,upload,text,form.get("ai")==="false");
   // Large batches go directly to private staging storage. Never accept an object path from the client.
   let manifest;
   try{manifest=staged.parse(JSON.parse(String(form.get('manifest'))))}
@@ -52,13 +52,13 @@ export async function POST(req:Request) {
       if(!file.data||file.data.size!==f.size)return new Response(null,{status:400});
       originals.push(new File([file.data],f.name,{type:f.type}));
     }
-    return await intake(originals,ledger,user.id,upload,text);
+    return await intake(originals,ledger,user.id,upload,text,form.get("ai")==="false");
   }finally{
     await store.remove(paths).catch(()=>undefined);
   }
 }
 
-async function intake(list:FormDataEntryValue[],ledger:string,userId:string,upload:string,text:string){
+async function intake(list:FormDataEntryValue[],ledger:string,userId:string,upload:string,text:string,manual:boolean){
   const files=[];
   for(const f of list) {
     if(typeof f==='string') return new Response(null,{status:400});
@@ -73,7 +73,7 @@ async function intake(list:FormDataEntryValue[],ledger:string,userId:string,uplo
   }
   if(files.filter(f=>f.kind!=='voice').reduce((n,f)=>n+f.size,0)>30*1024*1024) return new Response(null,{status:413});
   await mapBounded(files,3,f=>serverDb.putFile(f.path,f.bytes,f.mime));
-  const id=await serverDb.rpc('web_intake',{p_actor:userId,p_ledger:ledger,p_upload:upload,p_text:text,
+  const id=await serverDb.rpc(manual?'manual_web_intake':'web_intake',{p_actor:userId,p_ledger:ledger,p_upload:upload,p_text:text,
     p_files:files.map(({path,hash,kind,mime,size})=>({path,hash,kind,mime,size}))});
   return Response.json({id});
 }

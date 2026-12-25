@@ -3,19 +3,20 @@
 //   CORE_URL            the site in Iran, e.g. https://daftar.example.ir
 //   RELAY_SECRET        signing secret shared with the site (≥ 32 characters)
 //   OPENAI_API_KEY      for speech-to-text and reading
-//   AI_MODEL, STT_MODEL optional model names (defaults in src/lib/ai/providers.ts)
+//   PROJECT_AI_CREDENTIAL_KEY enables personal billing. STT_MODEL selects the speech model.
 // Run: npm run relay
-import OpenAI from 'openai';
+import {modelKey,projectClient} from '../src/server/project-ai';
+import type {JobContext} from '../src/server/pipeline';
 import { coreClient } from '../src/lib/bots/core-client';
 import { extractWithOpenAI, openAiStt } from '../src/lib/ai/providers';
-import { processJob, type Job } from '../src/lib/ai/worker';
+import { processJob } from '../src/lib/ai/worker';
 import { sleep, stopping } from './run-bot';
 
 const need = (k: string) => { const v = process.env[k]; if (!v) throw new Error(`${k} is not set`); return v; };
 const core = coreClient(need('CORE_URL'), need('RELAY_SECRET'));
-// one slow answer must not hold a worker forever; the SDK's own retries are kept to one (the job queue retries too)
-const openai = new OpenAI({ apiKey: need('OPENAI_API_KEY'), timeout: 240_000, maxRetries: 1 });
-const stt = openAiStt(openai);
+const capabilities={protocol:2,platform:!!process.env.OPENAI_API_KEY,personal:!!modelKey()};
+if(!capabilities.platform&&!capabilities.personal)throw Error('No AI billing credentials configured');
+type Recorder=import('../src/lib/ai/meter').Recorder;
 const log = (...a: unknown[]) => console.log(new Date().toISOString(), 'relay', ...a);
 
 const WORKERS = Math.max(1, Math.min(8, Number(process.env.RELAY_WORKERS) || 2));
@@ -23,13 +24,22 @@ for (let w = 0; w < WORKERS; w++) {
   (async () => {
     while (!stopping()) {
       try {
-        const { context } = await core.post<{ context: Job | null }>('claim', { kinds: ['transcribe', 'extract'] });
+        const { context } = await core.post<{ context: JobContext | null }>('claim', { ...capabilities,kinds: ['transcribe', 'extract'] });
         if (!context) { await sleep(2000); continue; }
+        let client;
+        try{client=projectClient(context.inbox.ledger_id,context.profile,240000)}
+        catch{
+          await core.post('fail',{job:context.job.id,lease:context.job.lease,error:'Project model unavailable',permanent:true});
+          continue;
+        }
+        const {ai:openai,model}=client;
+        const record:Recorder=event=>core.post('usage',{job:context.job.id,lease:context.job.lease,event});
         const r = await processJob(context, {
           file: (job, lease, media) => core.file(job, lease, media),
           heartbeat: (job, lease) => core.post('heartbeat', { job, lease }),
-          stt,
-          extract: (input) => extractWithOpenAI(openai, input),
+          personalBilling:context.profile.billing==='personal',
+          stt:openAiStt(openai,undefined,record),
+          extract: (input) => extractWithOpenAI(openai,input,model,record),
           post: (action, body) => core.post(action, body),
         });
         log(`job ${context.job.id} ${context.job.kind}: ${r}`);

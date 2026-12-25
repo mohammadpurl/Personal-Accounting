@@ -26,6 +26,7 @@ export type RecordItem = {id:string;revision:string;channel:string;date:string;s
 export type Dossier = {project:string;people:Named[];accounts:Named[];stages:Named[];items:RecordItem[];work?:Work;
   entries:{id:string;kind:string;day:string;description:string;amount:string}[]};
 export const labels:Record<string,string> = {
+  invoice_no:'شماره فاکتور',invoice_total_rial:'جمع فاکتور به ریال',source_number:'مبدأ',destination_number:'مقصد',bank_number:'شماره بانکی',
   synopsis:'خلاصهٔ سند',temporary:'ثبت موقت',payee_name:'در وجه',
   block:'بلوک',floor:'طبقه',unit:'واحد',material:'مصالح',measure:'واحد اندازه‌گیری',quantity:'مقدار',
   payment:'پرداخت',receipt:'دریافت',transfer:'انتقال',work_log:'کارکرد',daily_note:'یادداشت',document:'سند',cheque:'چک',stage_progress:'پیشرفت',
@@ -42,7 +43,7 @@ export function sourceText(i:RecordItem,includeVoice=true) {
 }
 export function summary(c:Card,d:Dossier) {
   const refs=[...d.people,...d.accounts,...d.stages];
-  return [labels[c.kind],...Object.entries(c.fields).filter(([k,v])=>!['media_ids','attachments','temporary','draft_target'].includes(k)&&v!=null).map(([k,v])=>
+  return [labels[c.kind],...Object.entries(c.fields).filter(([k,v])=>!['manual_entry','media_ids','attachments','temporary','draft_target','line_items','destination_account_id','is_financial'].includes(k)&&v!=null).map(([k,v])=>
     (labels[k]||k)+' '+(refs.find(x=>x.id===v)?.name??(typeof v==='boolean'?(v?'بله':'خیر'):String(v)))),
     ...Object.values(c.guess_reason).map(x=>'نیاز به بررسی • '+x)].join(' · ');
 }
@@ -97,6 +98,7 @@ export async function handleDossier(text:string,call:(body:object)=>Promise<Doss
         const key=i.id.slice(0,8)+' '+i.revision;
         if(i.cards.length) lines.push('پس از بررسی، برای هر ردیف یک کد از /people بنویسید. برای تعیین حساب، کد شخص و حساب را مثل 12345678:abcdef12 وارد کنید. فهرست حساب‌ها /accounts و حذف ردیف با skip است.',
           '/confirm '+key+' '+i.cards.map(c=>String(c.fields.crew_person_id||c.fields.person_id||'کدشخص').slice(0,8)).join(' '));
+        if(!i.cards.length)lines.push('برای ثبت دستی به «پیام‌ها» در پنل پروژه بروید.');
         lines.push('/reject '+key);
       }
     }

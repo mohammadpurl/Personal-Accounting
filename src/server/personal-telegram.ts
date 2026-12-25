@@ -7,11 +7,13 @@ import { digest, type PersonalBot } from './personal-bots';
 import { safeType } from './pipeline';
 import {reviewUpdate,deleteButton} from './private-review';
 import {topic,topicButton} from './telegram-topic';
+import {guideUpdate,resumeButton} from './telegram-assistant';
 
 // The worker never trusts an identity from the message body. Every command is also
 // checked in SQL against the current binding and active project membership.
 export async function personalUpdate(db:SupabaseClient,b:PersonalBot,api:BotApi,update:TgUpdate) {
   if(await topicButton(db,b,api,update))return;
+  if(await guideUpdate(db,b,api,update))return;
   if(!/^\/ask(?:@\w+)?(?:\s|$)/i.test(update.message?.text?.trim()||'')&&await reviewUpdate(db,b,api,update))return;
   const m=update.message;
   if(!m?.from || m.chat.type!=='private' || m.chat.id!==m.from.id || m.chat.id<1)return;
@@ -56,7 +58,7 @@ export async function personalUpdate(db:SupabaseClient,b:PersonalBot,api:BotApi,
         const d=await action<Dossier>(req);
         if(/^\/queue(?:\s|$)/.test(body)){
           for(const i of d.items)if(['ready','failed'].includes(i.status))
-            buttons.push([deleteButton(i,'حذف پیش‌نویس '+i.id.slice(0,8))]);
+            buttons.push([...(i.cards.length?[]:[resumeButton(i.id)]),deleteButton(i,'حذف پیش‌نویس '+i.id.slice(0,8))]);
         }
         return d;
       },send);

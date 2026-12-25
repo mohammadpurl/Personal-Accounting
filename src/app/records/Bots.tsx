@@ -48,7 +48,7 @@ export default function Bots({db,ledger,projects,destination,run,say}:Props){
     finally{setBusy(false)}
   }
   return <>
-    <div className={s.heading}><div><p>ویس، تصویر قبض، فیش واریزی یا فایل PDF را در گفت‌وگوی خصوصی تلگرام یا بخش «پیام‌ها» بفرستید. OpenAI محتوای پیام را تحلیل می‌کند. ثبت مالی پس از تأیید شما انجام می‌شود.</p></div></div>
+    <div className={s.heading}><div><p>ویس، تصویر قبض، فیش واریزی یا فایل PDF را در گفت‌وگوی خصوصی تلگرام یا بخش «پیام‌ها» بفرستید. فقط در صورت فعال بودن هوش مصنوعی پروژه، پیام برای تحلیل به OpenAI فرستاده می‌شود. ثبت مالی پس از تأیید شما انجام می‌شود.</p></div></div>
     <section className={`glass panel ${s.bot}`}>
       <div className={s.identity}><svg width="48" height="48" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="24" fill="#259edb"/><path fill="white" d="M9 23 37 12Q39 11 38 15L33 36Q32 38 30 36L21 29Q20 28 22 26L32 17 17 27 9 25Q7 24 9 23Z"/></svg>
         <div><h2>تلگرام</h2><small>{bot?<bdi dir="ltr">@{bot.username}</bdi>:'ربات شخصی'}</small></div>

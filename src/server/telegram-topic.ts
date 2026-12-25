@@ -17,7 +17,7 @@ export async function topic(db:SupabaseClient,b:PersonalBot,api:BotApi,request:{
   if(result.closed)return;
   if(result.stale)return api.send(chat,'این دکمه قدیمی است. با /pending موضوع باز و با /queue پیش‌نویس‌ها را ببینید.');
   if(result.cancelled)return api.send(chat,'پیش‌نویس از بررسی کنار گذاشته شد. چیزی ثبت نشد.');
-  if(result.submitted)return api.send(chat,'همهٔ بخش‌ها با هم برای تحلیل ارسال شدند. نتیجه را همین‌جا و در «پیام‌ها» می‌بینید.');
+  if(result.submitted)return api.send(chat,'همهٔ بخش‌ها با هم ذخیره شدند. ثبت را همین‌جا یا در «پیام‌ها» ادامه دهید.');
   if(!result.version)return api.send(chat,'موضوع بازی ندارید. برای شروع متن، ویس، تصویر یا فایل بفرستید.');
   const button=(text:string,action:string)=>({text,callback_data:'topic:'+action+':'+result.version});
   const info=result.project+' · '+result.count.toLocaleString('fa-IR')+' پیام · '+result.files.toLocaleString('fa-IR')+' فایل';

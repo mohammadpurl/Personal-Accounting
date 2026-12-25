@@ -66,6 +66,7 @@ export async function ingest(db: ServerDb, channel: Channel|'whatsapp', m: Incom
 }
 
 export interface JobContext {
+  profile:import('../lib/ai/models').BillingProfile;
   job: { id: number; kind: string; attempts: number; status: string; lease: string };
   inbox: { id: string; ledger_id: string; channel: string; text: string | null };
   today: string;
@@ -78,11 +79,12 @@ export interface JobContext {
 const AI_KINDS = ['transcribe', 'extract'] as const;
 
 /** The next AI job, with what the relay needs to do it (never the files themselves: those are fetched one by one). */
-export async function claim(db: ServerDb, kinds: unknown): Promise<JobContext | null> {
+export async function claim(db: ServerDb, kinds: unknown, platform:boolean, personal:boolean): Promise<JobContext | null> {
   const asked = Array.isArray(kinds) ? kinds.filter((k): k is (typeof AI_KINDS)[number] => (AI_KINDS as readonly string[]).includes(k)) : [];
-  const job = await db.rpc<{ id: number | null } | null>('claim_job', { p_kinds: asked.length ? asked : [...AI_KINDS] });
-  if (!job?.id) return null;
-  return db.rpc<JobContext>('job_context', { p_job: job.id });
+  const context=await db.rpc<JobContext|null>('claim_project_ai',{
+    p_kinds:asked.length?asked:[...AI_KINDS],p_platform:platform,p_personal:personal,
+  });
+  return context?.job.status==='running'?context:null;
 }
 
 /** A file of a job the relay is working on right now, under its current lease — nothing else can be fetched. */

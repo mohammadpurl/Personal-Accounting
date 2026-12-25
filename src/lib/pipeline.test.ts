@@ -18,6 +18,7 @@ const ctx: ExtractContext = {
   stages: [{ id: 's-frame', name: 'اسکلت', inProgress: true }],
 };
 const blank = (over: Partial<Extraction['cards'][number]>): Extraction['cards'][number] => ({
+  attachment_numbers:[],invoice_no:null,line_items:null,source_number:null,destination_number:null,
   kind: 'payment', amount: null, wage_per_person: null, headcount: null, paid: null, settles: null, direction: null, person_id: null, counterparty_name: null,
   account_id: null, from_account_id: null, to_account_id: null, stage_id: null, date: null, due_date: null, progress_pct: null,
   stage_status: null, method: null, tracking_no: null, bank: null, sayad_no: null, title: null, category_code: null, body: null,
@@ -197,6 +198,22 @@ describe('the relay worker', () => {
     expect(post).toHaveBeenCalledWith('extraction',expect.objectContaining({cards:[
       expect.objectContaining({kind:'payment',fields:expect.objectContaining({person_id:'p-salehi',account_id:'a-bank',amount_rial:'1000000'})}),
       expect.objectContaining({kind:'work_log',fields:expect.objectContaining({headcount:5,paid:false})}),
+    ]}));
+  });
+  it('keeps both invoice pages separate from the payment image in a mixed upload',async()=>{
+    const post=vi.fn(async()=>({}));
+    const media=['front','scan','slip'].map((id,n)=>({id,kind:n===1?'document' as const:'image' as const,
+      mime:n===1?'application/pdf':'image/jpeg',storage_path:'private/'+id,transcript:null}));
+    const out=ExtractionSchema.parse({highlights:[],chips:[],cards:[
+      blank({kind:'payment',attachment_numbers:[3]}),
+      blank({kind:'document',attachment_numbers:[1,2],title:'invoice'})
+    ]});
+    await processJob(job('extract',{media}),{post,heartbeat:vi.fn(),stt:{name:'test',transcribe:vi.fn()},
+      file:async(_id,_lease,key)=>({bytes:new Uint8Array([1]),mime:media.find(m=>m.id===key)!.mime}),
+      extract:async()=>({out,model:'fake',promptVersion:'test'})});
+    expect(post).toHaveBeenCalledWith('extraction',expect.objectContaining({cards:[
+      expect.objectContaining({fields:expect.objectContaining({attachments:['slip']})}),
+      expect.objectContaining({fields:expect.objectContaining({media_ids:['scan','front']})})
     ]}));
   });
   it('two documents in one message are filed one each; a settings error from the AI service is retried, not given up', async () => {
@@ -452,4 +469,16 @@ describe('comparing speech-to-text models', () => {
     expect(r.cards[0].fields.new_person_name).toBeUndefined();
     expect(r.cards[0].fields.person_id).toBe('p-rezaei');
   });
+});
+
+it('extracts distinct purchase rows, invoice number, totals, summary and printed slip identifiers',()=>{
+  const row={name:'سیمان',quantity:'2',unit:'کیسه',unit_price:{value:50,unit:'toman' as const},line_total:{value:100,unit:'toman' as const}};
+  const out=ExtractionSchema.parse({highlights:[],chips:[],cards:[
+    blank({kind:'document',invoice_no:'001',line_items:[row,row],amount:{value:200,unit:'toman'},description:'مصالح'}),
+    blank({kind:'payment',source_number:'009',destination_number:'008',tracking_no:'010'})
+  ]});
+  const [doc,slip]=toDrafts(out,ctx).cards;
+  expect(doc.fields).toMatchObject({invoice_no:'001',invoice_total_rial:'2000',category_code:'purchase',synopsis:'مصالح',
+    line_items:[0,1].map(()=>({name:'سیمان',unit_price_rial:'500',line_total_rial:'1000'}))});
+  expect(slip.fields).toMatchObject({source_number:'009',destination_number:'008',tracking_no:'010'});
 });

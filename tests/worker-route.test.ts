@@ -27,4 +27,7 @@ it('rejects missing and stale scheduler credentials before touching a queue',asy
   const result=await tick(0);
   expect(result.status).toBe(503);
   expect(await result.json()).toEqual({telegram:'error',ai:'idle'});
+  vi.stubEnv('OPENAI_API_KEY','');
+  expect(await (await tick(0)).json()).toEqual({telegram:'ok',ai:'disabled'});
+  expect(processNext).toHaveBeenCalledTimes(2);
 });

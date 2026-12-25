@@ -43,10 +43,10 @@ export function Modal({title,close,locked=false,children}:{title:string;close:()
   </dialog>
 }
 
-function AccountForm({db,ledger,people,close,done,bankOnly=false,existing}:Project&{existing?:Account;people:Named[];close:()=>void;done:(account:Account)=>void;bankOnly?:boolean}){
+function AccountForm({db,ledger,people,close,done,bankOnly=false,existing,personId}:Project&{personId?:string;existing?:Account;people:Named[];close:()=>void;done:(account:Account)=>void;bankOnly?:boolean}){
   const [bank,setBank]=useState(true);
-  const [ownership,setOwnership]=useState<Ownership>(existing?.ownership||'own');
-  const [person,choose]=useState(existing?.holder_person_id||'');
+  const [ownership,setOwnership]=useState<Ownership>(personId?'person':existing?.ownership||'own');
+  const [person,choose]=useState(personId||existing?.holder_person_id||'');
   const selected=ownership==='person'?people.find(p=>p.id===person):undefined;
   const [saving,save]=useState(false);
   const [error,fail]=useState('');
@@ -80,7 +80,7 @@ function AccountForm({db,ledger,people,close,done,bankOnly=false,existing}:Proje
       </FormDropdown></label>}
       <label>{bank?'نام بانک':'نام حساب'}<input key={String(bank)} required disabled={saving} name="name" defaultValue={existing?.bank_name||existing?.name} maxLength={100}/></label>
       {bank&&<>
-        {ownership==='person'?<label>انتخاب از اشخاص<FormDropdown required value={person} disabled={saving} onChange={next=>choose(next)}>
+        {ownership==='person'?<label>انتخاب از اشخاص<FormDropdown required value={person} disabled={saving||!!personId} onChange={next=>choose(next)}>
           <option value="">انتخاب شخص</option>
           {people.map(p=><option key={p.id} value={p.id}>{p.name} · {p.role||p.id.slice(0,8)}</option>)}
         </FormDropdown>{!people.length&&<small>ابتدا در بخش اشخاص، شخص جدید ثبت کنید.</small>}</label>:
@@ -98,6 +98,16 @@ function AccountForm({db,ledger,people,close,done,bankOnly=false,existing}:Proje
 }
 
 function AccountDetails({db,account:a,close,download,edit,notice}:{notice:string;edit:(proposal?:Account)=>void;db:SupabaseClient;account:Account;close:()=>void;download:(id:string)=>Promise<void>}){
+  const [movements,setMovements]=useState<{id:string;occurred_on:string;description:string;amount_rial:string;tracking_no:string|null}[]|null>();
+  const [page,paginate]=useState(0);
+  useEffect(()=>{
+    const controller=new AbortController();
+    db.from('transactions').select('id,occurred_on,description,amount_rial::text,tracking_no')
+      .eq(a.ownership==='person'?'destination_account_id':'account_id',a.id).is('voided_at',null)
+      .order('occurred_on',{ascending:false}).order('id').range(page*10,page*10+10).abortSignal(controller.signal)
+      .then(({data,error})=>{if(!controller.signal.aborted)setMovements(error?null:data)});
+    return ()=>controller.abort();
+  },[db,a,page]);
   const [suggestion,suggest]=useState<Account>();
   const [files,setFiles]=useState<Receipt[]|null>();
   const [missing,setMissing]=useState(false);
@@ -118,6 +128,13 @@ function AccountDetails({db,account:a,close,download,edit,notice}:{notice:string
     <div className={s.bankStack}>
       {a.holder_name&&<b>{a.holder_name}</b>}
       {a.kind==='bank'&&<><small>{ownershipLabels[a.ownership]}</small><Numbers account={a}/><button onClick={()=>edit()}>ویرایش حساب</button></>}
+      <h3>گردش حساب</h3>
+      {movements===null?<small>گردش حساب دریافت نشد.</small>:!movements?<small>در حال دریافت…</small>:!movements.length?<small>گردشی ثبت نشده است.</small>:
+        movements.slice(0,10).map(t=><p key={t.id}>{formatJalali(t.occurred_on)} · {t.description} ·
+          {(a.ownership==='person'?-BigInt(t.amount_rial):BigInt(t.amount_rial)).toLocaleString('fa-IR')} ریال
+          {t.tracking_no&&<> · پیگیری <bdi>{t.tracking_no}</bdi></>}</p>)}
+      {page>0&&<button onClick={()=>{setMovements(undefined);paginate(page-1)}}>گردش قبلی</button>}
+      {movements&&movements.length>10&&<button onClick={()=>{setMovements(undefined);paginate(page+1)}}>گردش بعدی</button>}
       {suggestion&&<div className={s.bankStack}>
         <b>اطلاعات پیشنهادی از پیام‌ها</b>
         <Numbers account={suggestion}/>
@@ -135,42 +152,47 @@ function AccountDetails({db,account:a,close,download,edit,notice}:{notice:string
   </Modal>
 }
 
-function useAccounts(db:SupabaseClient,ledger:string){
+function useAccounts(db:SupabaseClient,ledger:string,personId?:string){
   const [accounts,set]=useState<Account[]|null>();
   const [tick,retry]=useState(0);
   useEffect(()=>{
     let active=true;
-    db.from('accounts').select(accountColumns).eq('ledger_id',ledger).is('archived_at',null).order('name')
+    const query=db.from('accounts').select(accountColumns).eq('ledger_id',ledger).is('archived_at',null);
+    const scoped=personId
+      ?query.eq('ownership','person').eq('holder_person_id',personId).eq('kind','bank')
+      :query.neq('ownership','person');
+    scoped.order('name')
       .then(({error,data})=>{if(active)set(error?null:data)});
     return ()=>{active=false};
-  },[db,ledger,tick]);
+  },[db,ledger,tick,personId]);
   return {accounts,reload:()=>retry(x=>x+1)};
 }
 
 export function PersonAccounts({db,ledger,person}:Project&{person:string}){
-  const {accounts,reload}=useAccounts(db,ledger);
-  const linked=accounts?.filter(a=>a.holder_person_id===person);
+  const {accounts,reload}=useAccounts(db,ledger,person);
+  const linked=accounts;
   return <><h2>حساب‌های بانکی</h2>
     {accounts===null?<button onClick={reload}>دریافت دوباره حساب‌ها</button>:!linked?<small>در حال دریافت…</small>:!linked.length?<small>حسابی به این شخص متصل نیست.</small>:
       linked.map(a=><div key={a.id}><b>{a.bank_name}</b><Numbers account={a}/></div>)}
   </>;
 }
 
-export function Accounts({db,ledger,people,download,refresh}:Project&{people:Named[];download:(id:string)=>Promise<void>;refresh:()=>void}){
-  const {accounts,reload}=useAccounts(db,ledger);
+export function Accounts({db,ledger,people,download,refresh,personId}:Project&{personId?:string;people:Named[];download:(id:string)=>Promise<void>;refresh:()=>void}){
+  const {accounts,reload}=useAccounts(db,ledger,personId);
   const [notice,notify]=useState("");
   const [creating,create]=useState(false);
   const [selected,select]=useState<Account>();
   const [proposal,propose]=useState<Account>();
   return <section className="glass panel">
-    <div className={s.heading}><h2>حساب‌های پروژه</h2><button className="btn primary" onClick={()=>create(true)}>＋ حساب جدید</button></div>
+    <div className={s.heading}><h2>{personId?"حساب‌های بانکی شخص":"حساب‌های پروژه"}</h2><button className="btn primary" onClick={()=>create(true)}>＋ حساب جدید</button></div>
+    {!personId&&<small>حساب‌های اشخاص در پروندهٔ هر شخص نمایش داده می‌شوند.</small>}
     <div className={s.bankStack}>
       {accounts===null?<button onClick={reload}>دریافت حساب‌ها ناموفق بود · تلاش دوباره</button>:!accounts?<p>در حال دریافت…</p>:!accounts.length?<p>هنوز حسابی ثبت نشده است.</p>:
         accounts.map(a=><button className={s.bankRow} key={a.id} onClick={()=>select(a)}>
           <b>{a.bank_name||a.name}</b><span>{a.holder_name}<small>{a.kind==='bank'&&ownershipLabels[a.ownership]}</small></span><bdi dir="ltr">{identifier(a)?'•••• '+fa(identifier(a).slice(-4)):a.kind==='cash'?'نقدی':''}</bdi><small>جزئیات و رسیدها ‹</small>
         </button>)}
     </div>
-    {creating&&<AccountForm existing={proposal||selected} {...{db,ledger,people}} close={()=>{create(false);propose(undefined)}} done={a=>{notify(selected?"تغییرات حساب ذخیره شد":"حساب ثبت شد");create(false);propose(undefined);reload();refresh();select(a)}}/>}
+    {creating&&<AccountForm personId={personId} bankOnly={!!personId} existing={proposal||selected} {...{db,ledger,people}} close={()=>{create(false);propose(undefined)}} done={a=>{notify(selected?"تغییرات حساب ذخیره شد":a.ownership==="person"?"حساب در پروندهٔ شخص ثبت شد":"حساب ثبت شد");create(false);propose(undefined);reload();refresh();select(a)}}/>}
     {selected&&!creating&&<AccountDetails notice={notice} edit={value=>{notify("");propose(value);create(true)}} account={selected} db={db} close={()=>{notify("");select(undefined)}} download={download}/>}
   </section>
 }

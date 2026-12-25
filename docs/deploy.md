@@ -110,7 +110,7 @@ npm run bale-bot
 - کلید OpenAI: `OPENAI_API_KEY`
 - اتصال تلگرام از بخش «ربات‌ها» انجام می‌شود. در میزبانی مستقل، پردازشگر دریافت پیام را با `npm run personal-bots` و تنظیمات [ربات شخصی](records.md) اجرا کنید.
 - مدل تبدیل ویس به متن، بعد از بخش ۳: `STT_MODEL` (تا آن موقع پیش‌فرض `gpt-transcribe`)
-- مدل فهمیدن پیام‌ها: `AI_MODEL` (پیش‌فرض `gpt-6-astra`؛ پیش از شروع مطمئن شوید با کلید شما در دسترس است)
+- مدل سامانه `gpt-5.4-mini` است. برای استفاده از کلید شخصی [راهنمای دستیار](optional-ai-fa.md) را ببینید. پیش از فعال‌سازی، نسخهٔ وب و همهٔ پردازشگرها را با مهاجرت‌های تا 20261110093100 هماهنگ کنید.
 
 اجرا (با systemd یا pm2 همیشه روشن):
 
@@ -168,6 +168,6 @@ Apply 20261110092600_search.sql before releasing the workspace. The financial se
 
 STATIC_CDN_ORIGIN is optional. Only point it at a trusted origin serving the same build's /_next/static assets. Keep authenticated API responses and archive files private. Vercel builds include Speed Insights. Enable collection on the project and verify a page sample after release. For standalone tracing set OTEL_EXPORTER_OTLP_ENDPOINT and check the supabase.* spans with db.slow=true. Never disable TLS verification.
 
-Set NEXT_PUBLIC_REPORT_AI=1 at build time and REPORT_AI_MODEL plus OPENAI_API_KEY at runtime to enable opt-in streamed explanations. This sends the report answer to OpenAI on a separate user action. The main financial answer stays deterministic. If both UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN are set, completed explanations including possible financial data are cached for 120 seconds. Use a private, approved Redis instance. Every request reads the report with current user credentials before consulting the cache. The ten-second per-user throttle is local to each process. Use a shared quota before scaling this paid endpoint.
+Set NEXT_PUBLIC_REPORT_AI=1 at build time and runtime for opt-in streamed explanations. Project billing applies to these calls too. This sends the report answer to OpenAI on a separate user action. The main financial answer stays deterministic. If both UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN are set, completed explanations including possible financial data are cached for 120 seconds. Use a private, approved Redis instance. Every request reads the report with current user credentials before consulting the cache. The ten-second per-user throttle is local to each process. Use a shared quota before scaling this paid endpoint.
 
 With a production build running at 127.0.0.1 on port 3001, run node --env-file=.env --env-file=.env.local scripts/check-speed.mjs from the repository root. This is a simulated mobile test with intercepted API calls. It does not measure production SQL, network latency to Supabase or the AI provider.

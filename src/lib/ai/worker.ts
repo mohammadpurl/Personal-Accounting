@@ -24,6 +24,7 @@ export interface WorkerDeps {
   stt: SpeechToText;
   extract(input: ExtractInput): Promise<{ out: Extraction; ocr?:string|null; model: string; promptVersion: string }>;
   post(action: 'transcript' | 'extraction' | 'fail', body: JobResult): Promise<unknown>;
+  personalBilling?:boolean;
   heartbeatMs?: number;
 }
 type JobResult={job:number;lease:string} & (
@@ -83,7 +84,7 @@ async function run(j: Job, d: WorkerDeps, lease: string): Promise<void> {
     }
     const [imageDataUrl,...additionalImages] = images;
     const text = parts.join('\n').trim() || undefined;
-    if (!text && !imageDataUrl) throw new PermanentError('nothing to read in this item');
+    if (!text && !imageDataUrl && !pdfs.length && !documents.length) throw new PermanentError('nothing to read in this item');
     const r = await d.extract({ text, imageDataUrl, additionalImages, pdfs, documents, context: ctxOf(j) });
     const done = toDrafts(r.out, ctxOf(j));
     // One spoken event can supply a missing name or project account. Never
@@ -98,14 +99,27 @@ async function run(j: Job, d: WorkerDeps, lease: string): Promise<void> {
         if(matches.length===1)fields[personKey]=matches[0].id;
       }
       if((kind==='payment'||kind==='receipt'||(kind==='work_log'&&fields.paid))&&!fields.account_id&&!guess.account_id
-        &&j.accounts.length===1&&j.accounts[0].ledgerKind==='project'){
+        &&!fields.source_number&&j.accounts.length===1&&j.accounts[0].ledgerKind==='project'){
         fields.account_id=j.accounts[0].id;
       }
     }
     // document cards are filed with the files of this message, in order (a drawing, a contract …)
     const docFiles = [...j.media.filter((m) => m.kind === 'document'), ...j.media.filter((m) => m.kind === 'image')];
+    const inputs=[...docFiles.filter(m=>m.kind==='document'&&m.mime==='application/pdf'),
+      ...docFiles.filter(m=>m.kind==='document'&&Object.hasOwn(TEXT_DOCUMENTS,m.mime)),
+      ...docFiles.filter(m=>m.kind==='image'&&READABLE_IMAGE.test(m.mime))];
     let nextFile = 0;
-    const cards = done.cards.map(({ kind, fields, guess }) => {
+    const cards = done.cards.map(({ kind, fields, guess },index) => {
+      const indexes=r.out.cards[index]?.attachment_numbers??[];
+      const chosen=[...new Set(indexes.map(n=>inputs[n-1]?.id).filter(Boolean))];
+      if(chosen.length){
+        if(kind==='document')nextFile++;
+        return {kind,guess,fields:{...fields,attachments:chosen,...(kind==='document'?{media_ids:chosen}:{})}};
+      }
+      if(inputs.length>1&&done.cards.length>1&&kind==='payment'){
+        guess.attachments='پیوست‌های فیش را انتخاب کنید.';
+        return {kind,guess,fields:{...fields,attachments:[]}};
+      }
       const file = kind === 'document' ? docFiles[nextFile++] : undefined;
       if(!file)return {kind,guess,fields};
       // Preserve the primary original. Include additional pages the model actually read.
@@ -129,6 +143,10 @@ export async function processJob(j: Job, d: WorkerDeps): Promise<'done' | 'faile
     return 'done';
   } catch (e) {
     const err = e as Error & { status?: number;code?:string };
+    if(d.personalBilling&&([400,401,403,404,422].includes(err.status??0)||err.code==='insufficient_quota'||err.code==='credit_balance_exhausted')){
+      await d.post('fail',{job:j.job.id,lease,error:'Project model unavailable',permanent:true});
+      return 'failed';
+    }
     if(err.status===429&&['credit_balance_exhausted','insufficient_quota'].includes(err.code||'')){
       await d.post('fail',{job:j.job.id,lease,error:'provider_quota',permanent:false});
       return 'failed';
@@ -138,7 +156,7 @@ export async function processJob(j: Job, d: WorkerDeps): Promise<'done' | 'faile
     const aboutSettings = /parameter|model|api key|organization|permission/i.test(err.message);
     const aboutTheFile = !aboutSettings && /file|audio|image|format|decode|duration|too (long|large)|unsupported/i.test(err.message);
     const permanent = e instanceof PermanentError || [413, 415].includes(err.status ?? 0) || ([400, 422].includes(err.status ?? 0) && aboutTheFile);
-    await d.post('fail', { job: j.job.id, lease, error: err.message, permanent }).catch(() => undefined);
+    await d.post('fail', { job: j.job.id, lease, error: d.personalBilling?'Project model unavailable':err.message, permanent }).catch(() => undefined);
     return 'failed';
   } finally {
     clearInterval(beat);

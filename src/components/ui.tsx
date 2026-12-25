@@ -250,7 +250,7 @@ export function Sheet({ open, onClose, children, labelledBy = 'sheetTitle', retu
   useEffect(() => {
     if (!open) return;
     back.current = document.activeElement;
-    const page = [document.querySelector('.main'), document.querySelector('.fab'), document.querySelector('#sidebar')] as (HTMLElement | null)[];
+    const page = [document.querySelector('.main'), document.querySelector('.fab,[data-assistant-launcher]'), document.querySelector('#sidebar')] as (HTMLElement | null)[];
     const wasInert = page.map((el) => el?.inert ?? false);
     page.forEach((el) => { if (el) el.inert = true; });
     document.body.setAttribute('data-sheet', ''); // the shell leaves the page inert while this is set

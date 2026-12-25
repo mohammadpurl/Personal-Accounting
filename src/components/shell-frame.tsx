@@ -66,6 +66,8 @@ type FrameProps = {
   footer?:ReactNode; floating?:ReactNode; calm?:boolean; pending?:number; chequesDue?:number;
 };
 
+import {ProjectMark} from './project-mark';
+
 export function ShellFrame({children,title,active,workspaceName,ownerName,main,project,subtitle,toolbar,footer,floating,
   calm:isDashboard=false,pending=0,chequesDue=0}:FrameProps) {
   const toast = useToast();
@@ -99,7 +101,7 @@ export function ShellFrame({children,title,active,workspaceName,ownerName,main,p
   useEffect(() => {
     const apply = () => {
       if (document.body.hasAttribute('data-sheet')) return;
-      const main = document.querySelector<HTMLElement>('.main'), fab = document.querySelector<HTMLElement>('.fab');
+      const main = document.querySelector<HTMLElement>('.main'), fab = document.querySelector<HTMLElement>('.fab,[data-assistant-launcher]');
       if (sidebar.current) sidebar.current.inert = narrow && !drawer;
       if (main) main.inert = narrow && drawer;
       if (fab) fab.inert = narrow && drawer;
@@ -224,7 +226,7 @@ export function ShellFrame({children,title,active,workspaceName,ownerName,main,p
       <aside ref={sidebar} id="sidebar" aria-label="منوی اصلی"
         className={`sidebar glass${collapsed && !narrow ? ' collapsed' : ''}${drawer ? ' open' : ''}`}>
         <div className="brand">
-          <div className="brand-mark"><Icon name="building" /></div>
+          <div className="brand-mark" style={isDashboard?{background:'#122439'}:undefined}>{isDashboard?<ProjectMark/>:<Icon name="building" />}</div>
           <div className="brand-text"><b>دفتر پروژه</b><span dir="auto" title={workspaceName}>{workspaceName}</span></div>
           <button className="collapse-btn" type="button" aria-label={collapsed ? 'باز کردن منو' : 'جمع کردن منو'} aria-expanded={!collapsed} onClick={toggleCollapsed}>
             <Icon name="dbl" size="sm" />

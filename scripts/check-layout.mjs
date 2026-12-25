@@ -73,7 +73,7 @@ let audio;
 let approved;
 let dashboard=true;
 let personAttempts=0;
-const banks=[{id,kind:'bank',ownership:'person',name:'بانک اول'}],books=[],issued=[];
+const banks=[{id,kind:'bank',ownership:'person',holder_person_id:id,bank_name:'بانک اول',name:'بانک اول'}],books=[],issued=[];
 const newPerson={id:crypto.randomUUID(),name:'رضا محمدی',kind:'worker',role:'بنا'};
 let failPage=false;
 let countFailed=width===390;
@@ -88,6 +88,12 @@ if(path==='accounts'||path==='cheque_books'||path==='cheques'){
     if(path==='cheques')Object.assign(row,{payee_name:row.payee_name||newPerson.name,status:'pending'});
     rows.push(row);
     return r.fulfill({json:row});
+  }
+  if(path==='accounts'){
+    const params=new URL(r.request().url()).searchParams;
+    const owner=params.get('ownership'),person=params.get('holder_person_id');
+    return r.fulfill({json:rows.filter(a=>(!owner||(owner==='neq.person'?a.ownership!=='person':owner==='eq.'+a.ownership))&&
+      (!person||person==='eq.'+a.holder_person_id))});
   }
   return r.fulfill({json:rows});
 }
@@ -124,6 +130,7 @@ if(path==='dossier'&&r.request().postDataJSON()?.p_request?.action==='confirm'){
   return r.fulfill({json:{ok:true}});
 }
 if(path==='inbox_items'&&countFailed)return r.fulfill({status:400,json:{message:'fixture'}});
+if(path==='project_ai')return r.fulfill({json:true});
 if(path==='account_balances'&&width===320)return r.fulfill({json:[]});
 const data={ledgers:[{id,name},{id:'other',name:'پروژه دوم'}],account_balances:[{balance_rial:'880000'}],transactions:[{id,amount_rial:'10000',occurred_on:'2026-11-02',description:'TX_CHECK'}],project_work:{tasks:[],progress:[],balances:[],stock:[],due:[]},inbox_items:[],user,
 dossier:{project:name,people:[{id,name}],accounts:[{id,name}],stages:[],entries:[],items:[{id,revision:'a',date:new Date().toISOString(),channel:'telegram',status:'ready',files:[{id,kind:'voice',transcript:'نمونه متن ویس '.repeat(40)}],cards:[scenario==='project'?{id,kind:'daily_note',fields:{body:'جلسه در دفتر پروژه'},guess_reason:{}}:{id,kind:'payment',fields:{amount_rial:'450000',account_id:id,person_id:scenario==='missing'?undefined:id,occurred_on:'2026-12-01',temporary:scenario==='held'},guess_reason:{}}]}]}}[path];
@@ -137,12 +144,17 @@ if(dashboard&&path==='dossier'&&r.request().postDataJSON()?.p_request?.action===
   if(offset===20&&failPage){failPage=false;return r.fulfill({status:400,json:{message:'fixture'}})}
   const items=Array.from({length:width===961?20:23},(_,i)=>i===0?first:{...first,id:'fixture-'+i,files:[],
     cards:[{id,kind:i%2?'cheque':'receipt',fields:{amount_rial:String(250000*i),description:'شرح آزمایشی '+i},guess_reason:{}}]});
+  if(items.length>3&&[390,1350].includes(width)){
+    items[2].cards=[{id,kind:'document',fields:{title:'فاکتور سیمان',category_code:'purchase',invoice_total_rial:'200',
+      line_items:[{name:'سیمان',quantity:'2',unit:'کیسه',unit_price_rial:'100',line_total_rial:'200'}]},guess_reason:{}}];
+  }
   const {term,filter,preview}=r.request().postDataJSON().p_request;
   const needle=term?.replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
   data.items=items.filter(item=>(!filter||filter===item.status)&&(!needle||JSON.stringify(item).includes(needle))).slice(offset,offset+(preview?5:20));
 }
 await r.fulfill({json:data||[],headers:{'content-range':'0-0/23','access-control-expose-headers':'Content-Range'}})
 });
+await p.route('**/api/project-ai?*',r=>r.fulfill({json:{configured:true,billing:'platform',model:'gpt-5.4-mini'}}));
 await p.route('**/api/telegram-bot',r=>r.fulfill({json:{bot:null,configured:true}}));
 
 await p.reload();
@@ -272,6 +284,20 @@ await measure('projects','.project-dd');
 await p.keyboard.press('Escape');
 await p.getByText('در مقصد انتخاب‌شده ثبت شد.',{exact:true}).waitFor();
 await capture('home');
+if([390,1350].includes(width)){
+  const row=p.locator('button[aria-controls="review-fixture-2"]');
+  await tap(row);
+  const panel=p.locator('#review-fixture-2');
+  await panel.getByText(/جمع ردیف‌ها/).waitFor();
+  await tap(panel.getByRole('button',{name:/ویرایش/}));
+  await panel.getByLabel('شرح کالا').fill('سیمان سفید');
+  await panel.getByLabel('مبلغ ردیف (ریال)').fill('۲۵۰');
+  await panel.getByText(/مغایرت مبلغ/).waitFor();
+  await measure('invoice rows','#review-fixture-2');
+  await tap(panel.getByRole('button',{name:'بازگشت'}));
+  const discard=p.getByRole('button',{name:'خروج بدون ذخیره'});
+  if(await discard.isVisible())await tap(discard);
+}
 dashboard=false;
 await open();
 const box=await p.locator('#sidebar:visible').boundingBox();
@@ -411,6 +437,33 @@ for(const [title,selector] of [['ربات‌ها','#telegram-token'],['پیام�
     await p.keyboard.press('Escape');
     await p.getByRole('button',{name:'ویرایش حساب'}).waitFor();
     await p.keyboard.press('Escape');
+    await p.getByRole('button',{name:/ملت.*جزئیات/}).waitFor();
+    assert.equal(await p.getByRole('button',{name:/تجارت|بانک اول/}).count(),0);
+    await open();
+    await tap(p.locator('.nav button[title="اشخاص"]'));
+    await tap(p.getByRole('button',{name:/رضا محمدی/}));
+    const profile=p.getByRole('dialog',{name:newPerson.name});
+    await profile.getByText('تجارت',{exact:true}).waitFor();
+    assert.equal(await profile.getByText(/ملت|بانک اول/).count(),0);
+    await tap(profile.getByRole('button',{name:/مشاهده پرونده/}));
+    const section=p.locator('section').filter({has:p.getByRole('heading',{name:'حساب‌های بانکی شخص'})}).last();
+    await section.getByRole('button',{name:/تجارت/}).waitFor();
+    assert.equal(await section.getByText(/ملت|بانک اول/).count(),0);
+    await tap(section.getByRole('button',{name:/تجارت/}));
+    await p.getByRole('button',{name:'ویرایش حساب'}).waitFor();
+    await p.keyboard.press('Escape');
+    await tap(section.getByRole('button',{name:/حساب جدید/}));
+    await modal.getByLabel('نام بانک').fill('سامان');
+    await modal.getByLabel('شماره کارت').fill('۶۰۳۷ ۹۹۰۰ ۰۰۰۰ ۵۶۷۸');
+    await tap(modal.getByRole('button',{name:'ثبت حساب'}));
+    await p.getByText('حساب در پروندهٔ شخص ثبت شد',{exact:true}).waitFor();
+    assert.equal(banks[3].holder_person_id,newPerson.id);
+    assert.equal(banks[3].ownership,'person');
+    await p.keyboard.press('Escape');
+    await open();
+    await tap(p.locator('.nav button[title="حساب‌ها"]'));
+    await p.getByRole('button',{name:/ملت.*جزئیات/}).waitFor();
+    assert.equal(await p.getByRole('button',{name:/تجارت|سامان|بانک اول/}).count(),0);
   }
   if(title==='چک‌ها'&&[390,568,1350].includes(width)){
     await tap(p.getByRole('button',{name:/دسته‌چک جدید/}));

@@ -8,10 +8,12 @@
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
+    "test:floating": "node --env-file=.env --env-file-if-exists=.env.local scripts/check-floating.mjs",
     "test:layout": "node --env-file=.env --env-file-if-exists=.env.local scripts/check-layout.mjs",
     "relay": "tsx --env-file-if-exists=.env.local services/relay.ts",
     "personal-bots": "tsx --env-file=.env --env-file-if-exists=.env.local services/personal-bots.ts",
     "bale-bot": "tsx --env-file-if-exists=.env.local services/bale-bot.ts",
+    "ai:eval": "tsx scripts/ai-eval.ts",
     "stt-eval": "tsx --env-file-if-exists=.env.local scripts/stt-eval.ts"
   },
   "dependencies": {

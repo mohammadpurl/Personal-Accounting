@@ -68,7 +68,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ action: string
   let caller: Caller | null;
   try { caller = who('POST', new URL(req.url).pathname, raw, req.headers); } catch (e) { console.error(e); return bad(500, 'misconfigured'); }
   if (!caller) return bad(401, 'unsigned');
-  if (caller === 'relay' && !['claim','heartbeat','transcript','extraction','fail'].includes(action))
+  if (caller === 'relay' && !['claim','heartbeat','transcript','extraction','fail','usage'].includes(action))
     return bad(403, 'not allowed');
   const channel = 'bale';
   try {
@@ -113,7 +113,13 @@ export async function POST(req: Request, ctx: { params: Promise<{ action: string
     if (caller !== 'relay') return bad(403, 'not allowed');
     const lease = String(body.lease ?? '');
     switch (action) {
-      case 'claim': return NextResponse.json({ context: await claim(serverDb, body.kinds) });
+      case 'usage':
+        if(!Number.isSafeInteger(body.job)||body.job<=0||!lease)return bad(400,'bad job');
+        await serverDb.rpc('record_ai_attempt',{p_job:body.job,p_lease:lease,p_event:body.event});
+        return NextResponse.json({ok:true});
+      case 'claim': return NextResponse.json({
+        context:body.protocol===2?await claim(serverDb,body.kinds,body.platform===true,body.personal===true):null
+      },{headers:{'Cache-Control':'private, no-store'}});
       case 'heartbeat': await heartbeat(serverDb, Number(body.job), lease); return NextResponse.json({ ok: true });
       case 'transcript': await saveTranscript(serverDb, Number(body.job), lease, Array.isArray(body.items) ? body.items : [], String(body.model)); return NextResponse.json({ ok: true });
       case 'extraction': await saveExtraction(serverDb, Number(body.job), lease, body); return NextResponse.json({ ok: true });

@@ -4,8 +4,11 @@ import {FormDropdown,FormDate} from '@/components/form-controls';
 import {useCallback,useEffect,useState,useRef, type RefObject} from 'react';
 import {usePathname} from 'next/navigation';
 import dynamic from 'next/dynamic';
+import Image from 'next/image';
 import Loading,{Skeleton} from '@/components/loading';
-import {clientFetch,mapBounded} from '@/lib/network';
+import {clientFetch} from '@/lib/network';
+import {hints,manualTypes,invalidMessage,sendMessage,startDraft} from './intake';
+import FloatingAssistant from './FloatingAssistant';
 const waiting=()=><Skeleton/>;
 const PeopleRows=dynamic(()=>import('./PeopleRows'),{loading:waiting}) as typeof import('./PeopleRows').default;
 const FollowUp=dynamic(()=>import('./FollowUp'),{loading:waiting});
@@ -13,6 +16,8 @@ import ProjectHome, {Transactions} from './ProjectHome';
 const ReportQuestion=dynamic(()=>import('./ReportQuestion'),{loading:waiting});
 const Auth=dynamic(()=>import('./Auth'),{loading:waiting});
 const Bots=dynamic(()=>import('./Bots'),{loading:waiting});
+import {Destination,Invoice,invoiceChanges} from './Evidence';
+import ProjectAI from './ProjectAI';
 import {Accounts,Modal,PersonAccounts} from './Banking';
 import Cheques,{ChequeFields,chequeValues} from './Cheques';
 import {chequeQuestions,chequeText} from '@/lib/cheque';
@@ -34,12 +39,12 @@ import s from './records.module.css';
 
 const url=process.env.NEXT_PUBLIC_SUPABASE_URL, key=process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 const fields:Record<string,string[]>={
-  payment:['amount_rial','account_id','stage_id','occurred_on','description','settles'],
-  receipt:['amount_rial','account_id','occurred_on','description'],
+  payment:['amount_rial','account_id','tracking_no','stage_id','occurred_on','description','settles'],
+  receipt:['amount_rial','account_id','tracking_no','occurred_on','description'],
   work_log:['headcount','wage_rial','paid','account_id','stage_id','work_date','description'],
   document:['title','synopsis','category_code','stage_id','block','floor','unit','material','measure','quantity'],
   daily_note:['body','note_date','stage_id','material','measure','quantity'],stage_progress:['stage_id','progress_pct'],
-  transfer:['amount_rial','from_account_id','to_account_id','occurred_on']
+  transfer:['amount_rial','from_account_id','to_account_id','tracking_no','occurred_on','description']
 };
 const names={...labels,block:'بلوک',floor:'طبقه',unit:'واحد',material:'مصالح',measure:'واحد اندازه‌گیری',quantity:'مقدار (+ ورود، − خروج)'} as Record<string,string>;
 function options(list:Named[]){return list.map(x=><option key={x.id} value={x.id}>{x.name} {x.role||labels[x.kind||'']} · {x.id.slice(0,8)}</option>)}
@@ -130,15 +135,16 @@ function Office({db,run,say,session,busy}:Props&{session:Session}){
   const [personIntent,setPersonIntent]=useState({ledger:'',id:''});
   const draft=useRef(false);
   const hasChanges=useCallback(()=>draft.current||hasReviewDraft(),[]);
-  const canLeave=useCallback(async()=>{
+  const assistantDirty=useRef(false);
+  const canLeave=useCallback(async(changingProject=false)=>{
     if(busy)return false;
-    if(hasChanges()&&!(await ask()))return false;
+    if((hasChanges()||(changingProject&&(assistantDirty.current||document.querySelector('[data-assistant] [data-review-dirty]'))))&&!(await ask()))return false;
     draft.current=false;
     return true;
   },[busy,hasChanges,ask]);
   useEffect(()=>{
     const unload=(event:BeforeUnloadEvent)=>{
-      if(hasChanges()||busy){event.preventDefault();event.returnValue=true}
+      if(hasChanges()||assistantDirty.current||document.querySelector('[data-assistant] [data-review-dirty]')||busy){event.preventDefault();event.returnValue=true}
     };
     // A browser traversal can activate the new route before popstate reaches React.
     const navigation=(window as Window & {navigation?:EventTarget & {
@@ -213,7 +219,7 @@ function Office({db,run,say,session,busy}:Props&{session:Session}){
       say('');
     }
   }
-  const logout=async()=>{if(await canLeave())run(async()=>{const {error}=await db.auth.signOut({scope:'local'});if(error)throw error})};
+  const logout=async()=>{if(await canLeave(true))run(async()=>{const {error}=await db.auth.signOut({scope:'local'});if(error)throw error})};
   const owner=session.user.email||session.user.phone||'صاحب‌کار';
   const menu=Object.fromEntries(tabs.map(([id,icon,label])=>[id,{id,icon,label,action:()=>selectTab(id)}]));
   if(failed||!projects||onboarding)return <div className={s.root}>
@@ -225,14 +231,13 @@ function Office({db,run,say,session,busy}:Props&{session:Session}){
       onboarding?<section className={s.start}>
         <span className={s.stamp}><Icon name="building"/></span>
         <h1>{projects.length?'پروژهٔ جدید':'اولین پروژه‌ات را بساز'}</h1>
-        <p>هر پروژه دفتر مستقلی برای اشخاص، اسناد و حساب‌ها دارد.</p>
+        <p>هر پروژه دفتر مستقلی برای اشخاص، اسناد و حساب‌ها دارد. ثبت ابتدا دستی است. در بخش «پیام‌ها» می‌توانید هوش مصنوعی را فعال کنید.</p>
         <form onSubmit={e=>{e.preventDefault();const input=new FormData(e.currentTarget);const name=String(input.get('name')).trim();
           if(!name){setProjectError('نام پروژه را بنویسید.');return}
           run(async()=>{
             setProjectError('');
             const stages=String(input.get('stages')||'').split('\n').map(x=>x.trim()).filter(Boolean);
-            const {data:id,error}=await (construction?db.rpc('open_project',{p_name:name}):
-              db.rpc('open_general_project',{p_name:name,p_stages:stages}));
+            const {data:id,error}=await db.rpc('open_manual_project',{p_name:name,p_stages:construction?null:stages});
             if(error||!id){setProjectError('ساخت پروژه انجام نشد. اتصال را بررسی و دوباره تلاش کنید.');return}
             setProjects([...projects,{id,name}]);setLedger(id);window.history.replaceState(null,'','/');setCreate(false);setRetry(n=>n+1)
           })}}>
@@ -253,17 +258,26 @@ function Office({db,run,say,session,busy}:Props&{session:Session}){
       person={id=>selectTab('people',false,id)} report={()=>selectTab('reports')}
       cheques={()=>selectTab('cheques')} inbox={()=>selectTab('inbox')}/>;
   return <ShellFrame calm active={tab} workspaceName={destination} ownerName={owner}
+    floating={<FloatingAssistant key={ledger} {...{db,ledger,busy}} project={destination} dirty={assistantDirty}
+      changed={()=>{retryPending(n=>n+1);window.dispatchEvent(new Event('assistant-change'))}}
+      apply={async body=>{await applyReview(db,ledger,body);return reviewNotice(body.action)}}
+      review={(item,data,working,submit)=><div className={s.root}>
+        {item.files.map((f,n)=>f.kind==='image'?<OriginalImage key={f.id} db={db} ledger={ledger} id={f.id} index={n+1}/>:
+          f.kind==='voice'?<VoiceMessage key={f.id} file={f} status={item.status} load={async()=>(await readAttachment(db,ledger,f.id)).blob}/>:null)}
+        {!!item.cards.length&&<Review db={db} ledger={ledger} key={item.revision} {...{item,data,submit}} busy={working}
+          startEditing={item.cards[0].fields.manual_entry===true}/>}
+      </div>}/>}
     title={tab==='people'?'پرونده اشخاص':tabs.find(x=>x[0]===tab)![2]}
     subtitle={formatJalali(todayTehran(),{weekday:true})}
     pending={pending?.ledger===ledger?pending.count??undefined:undefined}
     main={[menu.home,menu.followups,{...menu.inbox,badge:'inbox'},menu.people,menu.accounts]}
-    project={[menu.cheques,menu.reports,menu.bots,{icon:'plus',label:'پروژهٔ جدید',action:async()=>{if(await canLeave())setCreate(true)}}]}
+    project={[menu.cheques,menu.reports,menu.bots,{icon:'plus',label:'پروژهٔ جدید',action:async()=>{if(await canLeave(true))setCreate(true)}}]}
     footer={<li><button type="button" title="خروج" onClick={logout}><Icon name="out"/><span className="lbl">خروج</span></button></li>}
     toolbar={<>
       <span className="sr-only" id="projectDdLbl">پروژهٔ فعال</span>
       <Dropdown className="project-dd" labelledBy="projectDdLbl" value={ledger}
         options={[...projects.map(x=>({value:x.id,label:'پروژه: '+x.name})),{value:'new',label:'＋ ساخت پروژه'}]}
-        onChange={async id=>{if(id===ledger||!(await canLeave()))return;if(id==='new'){setCreate(true);return}setLedger(id);say('')}}/>
+        onChange={async id=>{if(id===ledger||!(await canLeave(true)))return;if(id==='new'){setCreate(true);return}setLedger(id);say('')}}/>
       {tab!=='inbox'&&<button className="btn capture-top primary" onClick={()=>selectTab('inbox',true)}><Icon name="mic"/>ضبط ویس</button>}
     </>}>
     {tab==='home'?<ProjectHome key={ledger} reviews={refresh=>renderQueue(refresh,()=>selectTab('followups'))}  db={db} ledger={ledger} go={(id,filter)=>selectTab(id,false,'',filter)} pending={pending?.ledger===ledger?pending.count:undefined} retryPending={()=>retryPending(n=>n+1)}/>:tab==='followups'?<div className="overview">{renderQueue(()=>retryPending(n=>n+1))}</div>:<div className={s.root}>
@@ -309,7 +323,7 @@ function Directory({data,work,open,add,db,ledger}:{db:SupabaseClient;ledger:stri
     </>:<EmptyState icon="users" title="هنوز پرونده‌ای ثبت نشده است" text="برای افزودن همکار، مشتری یا شرکت، «شخص جدید» را بزنید. اسناد و پرداخت‌های تأییدشده در پروندهٔ هر شخص نمایش داده می‌شوند."/>}</section>
     {profile&&<Modal title={profile.name} close={()=>inspect(undefined)}>
       <div className={s.bankStack}><p>{category(profile.kind)} · {profile.role||'بدون عنوان شغلی'}</p>
-        <PersonAccounts {...{db,ledger}} person={profile.id}/>
+        <PersonAccounts key={profile.id} {...{db,ledger}} person={profile.id}/>
         <button className="btn primary" onClick={()=>open(profile.id)}>مشاهده پرونده و تراکنش‌ها</button></div>
     </Modal>}
     <dialog ref={dialog} className={s.dialog} aria-labelledby="new-person" onCancel={e=>{if(saving)e.preventDefault()}}>
@@ -347,6 +361,38 @@ function Desk({initialPerson,startIntent,busy,ledger,db,run,say,tab,destination,
   const [recording,setRecording]=useState(false);
   const [voice,setVoice]=useState<File>();
   const [sending,setSending]=useState('');
+  const [ai,setAi]=useState<boolean>();
+  const [manualItem,setManualItem]=useState('');
+  const [manualKind,setManualKind]=useState('');
+  const [queuedKind,setQueuedKind]=useState<{id:string;kind:string}>();
+  const focusAfterUpload=useRef('');
+  useEffect(()=>{
+    const id=focusAfterUpload.current;
+    if(!id||!data?.items.some(i=>i.id===id))return;
+    const article=document.getElementById('inbox-'+id);
+    if(!article)return;
+    article.focus({preventScroll:true});
+    article.scrollIntoView({block:'start'});
+    focusAfterUpload.current='';
+  },[data]);
+  async function prepareManual(id:string,kind:string){
+    await startDraft(db,ledger,id,kind);
+    setManualItem(id);
+    setQueuedKind(undefined);
+    focusAfterUpload.current=id;
+  }
+  const [modeError,setModeError]=useState(false);
+  const [modeAttempt,retryMode]=useState(0);
+  useEffect(()=>{
+    if(tab!=='inbox'&&tab!=='reports')return;
+    let active=true;
+    db.rpc('project_ai',{p_ledger:ledger}).then(({data,error})=>{
+      if(!active)return;
+      setModeError(!!error||typeof data!=='boolean');
+      setAi(typeof data==='boolean'&&!error?data:undefined);
+    });
+    return ()=>{active=false};
+  },[db,ledger,tab,modeAttempt]);
   const [sendError,setSendError]=useState('');
   const composer=useRef<HTMLFormElement>(null);
   function hasDraft(file?:File){
@@ -354,6 +400,11 @@ function Desk({initialPerson,startIntent,busy,ledger,db,run,say,tab,destination,
   }
   const processing=data?.items?.some(i=>['queued','processing'].includes(i.status));
   const reload=()=>refresh(x=>x+1);
+  useEffect(()=>{
+    const update=()=>{if(!hasReviewDraft())refresh(x=>x+1)};
+    window.addEventListener('assistant-change',update);
+    return ()=>window.removeEventListener('assistant-change',update);
+  },[]);
   useEffect(()=>{
     if(tab!=='inbox'||person||archive)return;
     const timer=setInterval(()=>{
@@ -416,48 +467,55 @@ function Desk({initialPerson,startIntent,busy,ledger,db,run,say,tab,destination,
       <button onClick={reload}>تازه‌سازی</button>
     </div>
     {tab==='inbox'&&<section className="glass panel"><h2>ارسال پیام، رسید یا سند</h2>
-      <p hidden={recording}>ویس، تصویر قبض یا فیش واریزی، فایل PDF، Word یا متن بفرستید. پیش‌نویس‌ها را کنار پیام‌های تلگرام این پروژه بررسی و تأیید کنید.</p>
+      {modeError?<p role="alert">وضعیت پردازش پروژه دریافت نشد. <button onClick={()=>retryMode(n=>n+1)}>تلاش دوباره</button></p>:
+        ai===undefined?<p role="status">در حال دریافت تنظیمات پروژه…</p>:<>
+          <div className={s.row}>
+            <b>{ai?'پردازش با هوش مصنوعی':'ثبت دستی'}</b>
+            <button type="button" disabled={busy||recording} onClick={()=>run(async()=>{
+              const next=check(await db.rpc('project_ai',{p_ledger:ledger,p_enabled:!ai}));
+              if(next!==!ai)throw Error('خطا در تغییر حالت پروژه. دوباره تلاش کنید.');
+              setAi(next);setManualKind('');reload();
+              say(next?'پردازش پیام‌های جدید فعال شد.':'پیام‌های جدید و در صف را دستی ثبت کنید.');
+            })}>{ai?'خاموش کردن هوش مصنوعی':'فعال کردن هوش مصنوعی'}</button>
+          </div>
+          <p hidden={recording}>{ai?'با خاموش کردن، پیام‌های در صف به بررسی دستی می‌روند. درخواست‌های ارسال‌شده قابل بازپس‌گیری نیستند.':'پیام و پیوست‌ها ذخیره می‌شوند. نوع ثبت را انتخاب و اطلاعات را تکمیل کنید. با فعال‌سازی، پیام‌های جدید این پروژه برای پردازش به OpenAI ارسال می‌شوند.'}</p>
+        </>}
+      <ProjectAI db={db} ledger={ledger} ai={ai} busy={busy}/>
       {loadError&&<p role="alert">دریافت پیام‌ها ممکن نشد. تازه‌سازی را بزنید.</p>}
       <form ref={composer} onChange={()=>{upload.current='';setSendError('');markDraft(hasDraft(voice))}} onSubmit={e=>{e.preventDefault();const form=e.currentTarget;const body=new FormData(form);
-        if(recording||busy)return;
+        if(recording||busy||ai===undefined)return;
         if(voice)body.append('files',voice);
         const files=body.getAll('files').filter((f):f is File=>typeof f!=='string'&&f.size>0);
-        if(!files.length&&!String(body.get('text')??'').trim())return setSendError('متنی بنویسید، فایل انتخاب کنید یا ویس ضبط کنید.');
-        if(files.some(f=>f.type.startsWith('image/')&&f.size>15*1024*1024))return setSendError('حجم هر تصویر باید حداکثر ۱۵ مگابایت باشد.');
-        if(files.length>10)return setSendError('حداکثر ۱۰ فایل با احتساب ویس ضبط‌شده بفرستید.');
-        if(files.some(f=>f.size>25*1024*1024))return setSendError('حجم هر فایل باید حداکثر ۲۵ مگابایت باشد.');
-        if(files.reduce((sum,f)=>sum+f.size,0)>=32*1024*1024)return setSendError('حجم پیام باید کمتر از ۳۲ مگابایت باشد. پیوست‌ها را جداگانه بفرستید.');
+        const invalid=invalidMessage(body,files);
+        if(invalid)return setSendError(invalid);
         setSendError('');
         run(async()=>{
+          let storedId='';
           setSending(String(body.get('text')||'').slice(0,140)||files.map(f=>f.name).join('، '));
           try{
-            upload.current ||= crypto.randomUUID();body.set('upload',upload.current);body.set('ledger',ledger);
-            const token=(await db.auth.getSession()).data.session?.access_token;
-            const submit=()=>fetch('/api/records',{method:'POST',signal:AbortSignal.timeout(90000),headers:{Authorization:'Bearer '+token},body});
-            if(files.reduce((n,f)=>n+f.size,0)>3*1024*1024){
-              body.delete('files');
-              body.set('manifest',JSON.stringify(files.map(({name,type,size})=>({name,type,size}))));
-              const prepared=await submit();
-              if(!prepared.ok)throw Error('خطا در آماده‌سازی بارگذاری. حجم فایل و اتصال را بررسی کنید.');
-              const {batch,targets}=await prepared.json();
-              await mapBounded(files,3,async(file,i)=>{
-                const {path,token:ticket}=targets[i];
-                const {error}=await db.storage.from('archive').uploadToSignedUrl(path,ticket,file,{contentType:'application/octet-stream'});
-                if(error)throw Error('خطا در بارگذاری فایل. دوباره تلاش کنید.');
-              });
-              body.set('batch',batch);
-            }
-            const result=await submit();
-            if(result.status===413)throw Error('خطا در ارسال. حجم پیام از حد مجاز بیشتر است. پیوست‌ها را جداگانه بفرستید.');
-            if(result.status>=500)throw Error('خطا در دریافت پیام. کمی بعد دوباره تلاش کنید.');
-            if(!result.ok)throw Error('خطا در دریافت پیام. نوع و حجم فایل را بررسی کنید.');
+            upload.current ||= crypto.randomUUID();
+            storedId=await sendMessage(db,ledger,ai,upload.current,body,files);
           }catch(error){
             setSendError(error instanceof Error&&error.message.startsWith('خطا')?error.message:'ارسال انجام نشد. اتصال را بررسی کنید و دوباره تلاش کنید.');
             return;
           }finally{setSending('')}
-          form.reset();setVoice(undefined);upload.current='';markDraft(false);
-          if(!hasReviewDraft())navigate('');
-          say('پیام در صف پردازش است. نتیجه در همین صفحه نمایش داده می‌شود.');
+          form.reset();setVoice(undefined);upload.current='';markDraft(false);setManualKind('');
+          let notice=ai?'پیام در صف پردازش است. نتیجه در همین صفحه نمایش داده می‌شود.':'پیام ذخیره شد. نوع ثبت را انتخاب کنید.';
+          if(storedId&&!ai){
+            focusAfterUpload.current=storedId;
+            if(manualKind){
+              try{
+                await prepareManual(storedId,manualKind);
+                notice='پیش‌نویس آماده است. اطلاعات را تکمیل و تأیید کنید.';
+              }catch{
+                setQueuedKind({id:storedId,kind:manualKind});
+                notice='خطا در ساخت پیش‌نویس. پیام ذخیره شد. زیر پیام دوباره تلاش کنید.';
+              }
+            }
+          }
+          if(!hasReviewDraft())await navigate('');
+          else notice+=' پس از تکمیل ویرایش فعلی، فهرست را تازه کنید.';
+          say(notice);
         })}}>
         <VoiceRecorder {...{voice,busy,startIntent}}
           onRecording={active=>{setRecording(active);markDraft(active||hasDraft(voice))}}
@@ -465,15 +523,22 @@ function Desk({initialPerson,startIntent,busy,ledger,db,run,say,tab,destination,
         <div style={{display:recording?'none':'grid',gap:12,minWidth:0,gridTemplateColumns:'minmax(0,1fr)'}}>
           <label>شرح پیام<textarea disabled={busy} name="text" maxLength={8000} placeholder="شرح رسید، نام شخص یا توضیح فایل…"/></label>
           <input disabled={busy} name="files" type="file" multiple aria-label="ویس، تصویر یا سند"/>
+          {ai===false&&<fieldset className={s.assistant}>
+            <legend>این پیام یا پیوست مربوط به چیست؟</legend>
+            <div className={s.choices}>{Object.entries(manualTypes).map(([kind,name])=>
+              <button type="button" disabled={busy} key={kind} aria-pressed={manualKind===kind}
+                onClick={()=>setManualKind(current=>current===kind?'':kind)}>{name}</button>)}</div>
+            <small role="status">{hints[manualKind]||'نوع را انتخاب کنید تا فرم آن پس از ارسال باز شود. می‌توانید بعداً هم انتخاب کنید.'}</small>
+          </fieldset>}
           {sending&&<p role="status" className={s.tag}>در حال ارسال · {sending}</p>}
           {sendError&&<p role="alert" className={s.sendError}>{sendError}</p>}
-          <button disabled={recording||busy} type="submit">ارسال برای بررسی</button>
+          <button disabled={recording||busy||ai===undefined} type="submit">{ai===false?manualKind?'ذخیره و تکمیل اطلاعات':'ذخیره برای ثبت دستی':'ارسال برای بررسی'}</button>
         </div>
-      </form><small>تا ۱۰ فایل، هر تصویر تا ۱۵، هر سند یا ویس تا ۲۵ و مجموع تصاویر و اسناد تا ۳۰ مگابایت. کل پیام کمتر از ۳۲ مگابایت باشد. پیام و فایل‌های قابل خواندن برای پردازش به OpenAI فرستاده می‌شوند. ثبت مالی فقط با تأیید شما انجام می‌شود.</small>
+      </form><small>تا ۱۰ فایل، هر تصویر تا ۱۵، هر سند یا ویس تا ۲۵ و مجموع تصاویر و اسناد تا ۳۰ مگابایت. کل پیام کمتر از ۳۲ مگابایت باشد. {ai&&'پیام و فایل‌های قابل خواندن برای پردازش به OpenAI فرستاده می‌شوند.'} ثبت مالی فقط با تأیید شما انجام می‌شود.</small>
 </section>}
     {tab==='accounts'&&<Accounts {...{db,ledger,download}} people={data?.people||[]} refresh={reload}/>}
     {tab==='accounts'&&<div className="overview"><Transactions db={db} ledger={ledger}/></div>}
-    {tab==='reports'&&<ReportQuestion db={db} ledger={ledger}/>}
+    {tab==='reports'&&<ReportQuestion db={db} ledger={ledger} ai={ai===true}/>}
     {tab==='reports'&&loadError&&<p role="alert">دریافت فهرست پروژه ممکن نشد. تازه‌سازی را بزنید.</p>}
     {data&&<>
       {tab==='cheques'&&<Cheques reloadProject={reload} refreshKey={tick} {...{db,ledger,data,busy,run,say,markDraft}}/>}
@@ -491,6 +556,7 @@ function Desk({initialPerson,startIntent,busy,ledger,db,run,say,tab,destination,
         {workLines({...work,tasks:[]},data.people).map((line,n)=><p key={n}>{line}</p>)}
       </details></section>}
 
+      {person&&current&&<Accounts key={person} {...{db,ledger,download}} personId={person} people={[current]} refresh={reload}/>}
       {(tab==='inbox'||person)&&<>
       <section className="glass panel">
         {tab==='inbox'&&<>        <form onSubmit={e=>{e.preventDefault();navigate('',0,toLatinDigits(String(new FormData(e.currentTarget).get('term'))).trim())}}>
@@ -503,16 +569,20 @@ function Desk({initialPerson,startIntent,busy,ledger,db,run,say,tab,destination,
       <h2>{archive?'نتایج جست‌وجوی «'+archive+'»':person?'پیام‌ها و فایل‌های تأییدشده':'بررسی و انتساب به پرونده'}</h2>
       {!data.items.length&&<p>پیامی برای نمایش وجود ندارد.</p>}
       {data.items.filter(i=>[sourceText(i),...i.cards.map(c=>summary(c,data))].join(' ').includes(q)).map(i=>
-        <article className="glass panel" key={i.id}>
+        <article className="glass panel" key={i.id} tabIndex={-1} id={'inbox-'+i.id} style={{scrollMarginTop:100}}>
           <small>{new Date(i.date).toLocaleString('fa-IR')} · {i.channel} · {i.status==='ready'&&i.cards.some(c=>c.fields.temporary)?'ثبت موقت · نیاز به تأیید':labels[i.status]}</small>
           {(person||archive)&&moneyText(i,data)&&<p>{moneyText(i,data)}</p>}
           {i.files.filter(f=>f.kind==='voice').map(f=><VoiceMessage key={f.id} file={f} status={i.status} load={async()=>(await readBlob(f.id)).blob}/>)}
           {i.files.some(f=>f.ocr)?<details><summary>اصل پیام و متن استخراج‌شده</summary><p>{sourceText(i,false)}</p></details>:sourceText(i,false)&&<p>{sourceText(i,false)}</p>}
-          {!i.cards.length&&['ready','failed'].includes(i.status)&&<button onClick={()=>run(async()=>{await request({action:'manual',id:i.id});reload()})}>ساخت پیش‌نویس دستی برای این پیام</button>}
+          {!person&&!archive&&!i.cards.length&&['ready','failed'].includes(i.status)&&<ManualDraft initial={queuedKind?.id===i.id?queuedKind.kind:''} busy={busy} create={kind=>run(async()=>{
+            await prepareManual(i.id,kind);
+            reload();say('پیش‌نویس دستی ساخته شد. جزئیات را تکمیل کنید.');
+          })}/>}
+          {i.files.map((f,n)=>f.kind==='image'&&<OriginalImage key={f.id} db={db} ledger={ledger} id={f.id} index={n+1}/>)}
           <div className={s.row}>{i.files.map((f,n)=><button key={f.id} onClick={()=>run(()=>download(f.id))}>دریافت {labels[f.kind]} {n+1}</button>)}</div>
-          {person||archive?i.cards.map(c=><p key={c.id}>{summary(c,data)}</p>):['ready','failed'].includes(i.status)&&
-          <Review busy={busy} key={i.revision} item={i} data={data} submit={body=>run(async()=>{
-            await applyReview(db,ledger,body);reload();say(reviewNotice(body.action));
+          {person||archive?i.cards.map(c=><div key={c.id}><p>{summary(c,data)}</p><Invoice card={c}/></div>):['ready','failed'].includes(i.status)&&
+          <Review db={db} ledger={ledger} busy={busy} startEditing={manualItem===i.id} key={i.revision} item={i} data={data} submit={body=>run(async()=>{
+            await applyReview(db,ledger,body);setManualItem('');reload();say(reviewNotice(body.action));
           })}/>}
         </article>)}
       <div className={s.row}>{offset>0&&<button onClick={()=>navigate(person,offset-20,archive)}>قبلی</button>}
@@ -527,6 +597,29 @@ async function readAttachment(db:SupabaseClient,ledger:string,id:string){
   const blob=check(await db.storage.from('archive').download(path));
   if(!blob)throw Error();
   return {blob,path};
+}
+
+function OriginalImage({db,ledger,id,index}:{db:SupabaseClient;ledger:string;id:string;index:number}){
+  const [open,setOpen]=useState(false);
+  const [src,setSrc]=useState('');
+  const [failed,setFailed]=useState(false);
+  useEffect(()=>{
+    if(!open)return;
+    let active=true,url='';
+    readAttachment(db,ledger,id).then(({blob})=>{
+      if(!active)return;
+      url=URL.createObjectURL(blob);
+      setSrc(url);
+    }).catch(()=>{if(active)setFailed(true)});
+    return ()=>{active=false;if(url)URL.revokeObjectURL(url)};
+  },[db,ledger,id,open]);
+  const label='تصویر پیوست '+toPersianDigits(String(index));
+  return <details onToggle={e=>{setOpen(e.currentTarget.open);setFailed(false);setSrc('')}}>
+    <summary>مشاهدهٔ {label}</summary>
+    {open&&(failed?<p role="alert">نمایش تصویر ممکن نشد. برای تلاش دوباره ببندید و باز کنید یا اصل فایل را دریافت کنید.</p>:
+      src?<Image src={src} alt={label} width={800} height={600} unoptimized onError={()=>setFailed(true)}
+        style={{width:'100%',height:'auto',maxHeight:'65dvh',objectFit:'contain'}}/>:<p role="status">در حال دریافت تصویر…</p>)}
+  </details>;
 }
 
 const previewLimit=5;
@@ -558,6 +651,11 @@ function OpenReviews({db,ledger,run,busy,refresh,inbox,showAll,pending,person,re
   const [data,setData]=useState<Dossier>();
   const [failed,setFailed]=useState(false);
   const [tick,reload]=useState(0);
+  useEffect(()=>{
+    const update=()=>{if(!hasReviewDraft())reload(x=>x+1)};
+    window.addEventListener('assistant-change',update);
+    return ()=>window.removeEventListener('assistant-change',update);
+  },[]);
   const fullPage=!showAll;
   const [initialView]=useState<'open'|'tasks'|'ready'>(()=>{
     const tab=fullPage?new URLSearchParams(window.location.search).get('tab'):null;
@@ -650,7 +748,7 @@ function OpenReviews({db,ledger,run,busy,refresh,inbox,showAll,pending,person,re
         {item.files.some(f=>f.kind==='voice')&&<details><summary>صدا و متن ویس</summary>
           {item.files.filter(f=>f.kind==='voice').map(f=><VoiceMessage key={f.id} file={f} status={item.status} load={async()=>(await readAttachment(db,ledger,f.id)).blob}/>)}
         </details>}
-        {item.status==='ready'&&item.cards.length?<Review key={item.revision} {...{item,data,busy}} submit={body=>run(async()=>{
+        {item.status==='ready'&&item.cards.length?<Review db={db} ledger={ledger} key={item.revision} {...{item,data,busy}} submit={body=>run(async()=>{
           await applyReview(db,ledger,body);
           open('');
           if(body.action!=='save')setData(old=>old&&({...old,items:old.items.filter(i=>i.id!==item.id)}));
@@ -680,9 +778,21 @@ function reviewNotice(action:string){
   return action==='reject'?'پیش‌نویس از صف بررسی حذف شد.':action==='save'?'تغییرات پیش‌نویس ذخیره شد. ثبت نهایی انجام نشد.':'در مقصد انتخاب‌شده ثبت شد.';
 }
 const sections:Record<string,string>={payment:'حسابداری · پرداخت',receipt:'حسابداری · دریافت',transfer:'حسابداری · انتقال',work_log:'کارکرد و دستمزد',cheque:'چک‌ها',stage_progress:'پیشرفت پروژه',daily_note:'یادداشت‌های پروژه',document:'اسناد پروژه'};
-function Review({item,data,submit,busy}:{item:RecordItem;data:Dossier;busy:boolean;submit:(body:{action:string;id:string;revision:string;people?:FormDataEntryValue[];edits?:object;files?:object})=>void}){
+
+function ManualDraft({busy,create,initial}:{busy:boolean;create:(kind:string)=>void;initial:string}){
+  const [kind,setKind]=useState(initial);
+  return <div className={s.row} data-choosing={kind||undefined}>
+    <label>چه چیزی ثبت کنیم؟<FormDropdown disabled={busy} value={kind} onChange={setKind}>
+      <option value="">انتخاب نوع ثبت</option>
+      {Object.entries(manualTypes).map(([id,title])=><option key={id} value={id}>{title}</option>)}
+    </FormDropdown></label>
+    <button type="button" disabled={!kind||busy} onClick={()=>create(kind)}>ساخت پیش‌نویس دستی</button>
+    {kind&&<small role="status">{hints[kind]}</small>}
+  </div>;
+}
+function Review({item,data,submit,busy,db,ledger,startEditing=false}:{startEditing?:boolean;db:SupabaseClient;ledger:string;item:RecordItem;data:Dossier;busy:boolean;submit:(body:{action:string;id:string;revision:string;people?:FormDataEntryValue[];edits?:object;files?:object})=>void}){
   const ask=useConfirmation();
-  const [editing,edit]=useState(false);
+  const [editing,edit]=useState(startEditing);
   const [choice,choose]=useState('');
   const [invalid,setInvalid]=useState('');
   const first=item.cards[0];
@@ -694,7 +804,9 @@ function Review({item,data,submit,busy}:{item:RecordItem;data:Dossier;busy:boole
   }
   const chooseOnly=missing&&approvable(assigned(choice||data.people[0].id),data);
   const proposal=chooseOnly&&choice?assigned(choice):item;
-  const quick=approvable(proposal,data);
+  const [targets,setTargets]=useState<Record<string,string>>({});
+  const [categories,setCategories]=useState<Record<string,string>>({});
+  const quick=!first?.fields.manual_entry&&approvable(proposal,data)&&!first?.fields.destination_number&&!first?.fields.line_items;
   const temporary=item.cards.some(c=>c.fields.temporary);
   const duplicate=item.files.some(f=>f.duplicate);
   const key={id:item.id,revision:item.revision};
@@ -702,12 +814,41 @@ function Review({item,data,submit,busy}:{item:RecordItem;data:Dossier;busy:boole
     const form=new FormData(element);
     const people=form.getAll('person');
     const edits=Object.fromEntries(item.cards.map(c=>[c.id,Object.fromEntries((fields[c.kind]||[]).map(k=>{
-      const v=String(form.get(c.id+k)??'');
+      const raw=String(form.get(c.id+k)??'');
+      const v=k.endsWith('_rial')?raw.replace(/[,٬]/g,'').trim():raw;
       return [k,['settles','paid'].includes(k)?v==='true':v?toLatinDigits(v):null]
     }))]));
     const files=Object.fromEntries(item.cards.map(c=>[c.id,form.getAll('file-'+c.id)]));
     try{
       item.cards.forEach((c,index)=>{
+        if(people[index]==='skip')return;
+        if(c.kind==='document'){
+          if(action==='confirm'&&item.files.some(f=>['document','image'].includes(f.kind))&&!item.files.some(f=>['document','image'].includes(f.kind)&&files[c.id].includes(f.id)))
+            throw Error('عکس یا فایل سند را انتخاب کنید.');
+          if(edits[c.id].category_code==='purchase')Object.assign(edits[c.id],invoiceChanges(form,c.id,action==='confirm'));
+          else if(c.fields.line_items)Object.assign(edits[c.id],{line_items:[],invoice_no:null,invoice_total_rial:null});
+        }
+        if(['payment','receipt','transfer'].includes(c.kind)){
+          if(action==='confirm'&&!/^[1-9]\d{0,17}$/.test(String(edits[c.id].amount_rial??'')))throw Error('مبلغ را به ریال و با عدد مثبت بنویسید.');
+          if(action==='confirm'&&c.kind==='transfer'&&edits[c.id].from_account_id===edits[c.id].to_account_id)throw Error('برای انتقال، دو حساب متفاوت انتخاب کنید.');
+          if(c.kind!=='transfer'&&form.has(c.id+'bank')){
+            const bank=String(form.get(c.id+'bank')||'').trim();
+            const bank_number=toLatinDigits(String(form.get(c.id+'bank_number')||'')).replace(/[\s-]/g,'').toUpperCase();
+            if(bank_number&&!/^(?:\d{1,30}|IR\d{24})$/.test(bank_number))throw Error('شماره حساب، کارت یا شبای معتبر وارد کنید.');
+            Object.assign(edits[c.id],{bank:bank||null,bank_number:bank_number||null});
+          }
+        }
+        if(c.kind==='payment'){
+          if(action==='confirm'&&item.files.some(f=>f.kind==='image'||f.kind==='document')&&!files[c.id].length)
+            throw Error('پیوست فیش را انتخاب کنید.');
+          if(!edits[c.id].tracking_no&&!c.fields.tracking_no)delete edits[c.id].tracking_no;
+          const field=c.id+'destination_account_id';
+          const dest=form.get(field);
+          if(action==='confirm'&&c.fields.destination_number&&!dest)
+            throw Error('حساب مقصد گیرنده را انتخاب کنید.');
+          if(dest||c.fields.destination_account_id&&form.has(field)||targets[c.id]!==undefined&&targets[c.id]!==c.fields.person_id)
+            Object.assign(edits[c.id],{destination_account_id:dest||null});
+        }
         if(c.kind==='cheque'&&people[index]!=='skip')
           edits[c.id]=chequeValues(form,c.id,action==='confirm');
       });
@@ -743,6 +884,8 @@ function Review({item,data,submit,busy}:{item:RecordItem;data:Dossier;busy:boole
           {Object.values(c.guess_reason).map((reason,n)=><small key={n}>{reason}</small>)}
         </p>:c.kind==='daily_note'&&String(c.fields.body).length>180?<details><summary>{String(c.fields.body).slice(0,180)}… نمایش کامل</summary><p>{summary(c,data)}</p></details>:
           <p className={s.proposal}>{summary(c,data)}</p>}
+        <Invoice card={c}/>
+        {c.kind==='payment'&&c.fields.destination_number&&<p>مقصد فیش · <bdi>{String(c.fields.destination_number)}</bdi></p>}
         {moneyText(proposal,data)&&!!c.fields.stage_id&&<small>مرحله · {data.stages.find(x=>x.id===c.fields.stage_id)?.name}</small>}
       </div>
     })}
@@ -757,23 +900,33 @@ function Review({item,data,submit,busy}:{item:RecordItem;data:Dossier;busy:boole
   </>;
   return <form data-editing="true" data-review-dirty={choice||undefined} noValidate onSubmit={e=>{e.preventDefault();save(e.currentTarget,'save')}} onInput={e=>{e.currentTarget.dataset.reviewDirty='true';setInvalid('')}}>
     {item.cards.map(c=><fieldset key={c.id} style={{width:'100%'}}>
-      <legend>مقصد پیشنهادی · {sections[c.kind]||labels[c.kind]}</legend>{!['daily_note','cheque'].includes(c.kind)&&<p>{summary(c,data)}</p>}
+      <legend>{c.fields.manual_entry?'ثبت دستی':'مقصد پیشنهادی'} · {c.fields.category_code==='purchase'?'فاکتور خرید':sections[c.kind]||labels[c.kind]}</legend>
+      {!c.fields.manual_entry&&!['daily_note','cheque'].includes(c.kind)&&<p>{summary(c,data)}</p>}
       {item.files.length>0&&<div className={s.row}>پیوست‌های این ردیف
         {item.files.map((f,n)=><label key={f.id}><input type="checkbox" name={'file-'+c.id} value={f.id}
           defaultChecked={Array.isArray(c.fields.attachments)?c.fields.attachments.includes(f.id):f.kind==='voice'||!Array.isArray(c.fields.media_ids)||c.fields.media_ids.includes(f.id)}/>{labels[f.kind]} {n+1}</label>)}</div>}
-      {c.kind==='cheque'?<ChequeFields card={c} data={data} choice={choice}/>:<>
-      <label>پروندهٔ این ردیف<FormDropdown name="person" required defaultValue={choice||String(c.fields.draft_target??suggestedTarget(c))}>
+      {c.kind==='cheque'?<>
+        {!data.people.length&&<small>برای تعیین طرف چک، ابتدا او را در بخش «اشخاص» اضافه کنید.</small>}
+        <ChequeFields card={c} data={data} choice={choice}/>
+      </>:<>
+      <label>{c.kind==='receipt'?'وجه را از چه کسی دریافت کردید؟':c.kind==='payment'?'وجه را به چه کسی پرداخت کردید؟':c.fields.category_code==='purchase'?'فروشنده یا پروندهٔ مرتبط':'پروندهٔ این ردیف'}<FormDropdown name="person" required onChange={v=>setTargets(old=>({...old,[c.id]:v}))} defaultValue={choice||String(c.fields.draft_target??suggestedTarget(c))}>
         <option value="">انتخاب شخص</option>{projectAllowed(c)&&<option value="project">خود پروژه · {data.project}</option>}{options(data.people)}<option value="skip">کنار گذاشتن این ردیف</option></FormDropdown></label>
+      {!data.people.length&&!projectAllowed(c)&&<small>برای انتخاب شخص ابتدا او را در بخش «اشخاص» اضافه کنید. پیش‌نویس این پیام محفوظ است.</small>}
+      {c.kind==='transfer'&&data.accounts.length<2&&<small>تغییرات را ذخیره کنید. برای انتقال، در بخش «حساب‌ها» دو حساب مجزا تعریف کنید.</small>}
+      {['receipt','payment'].includes(c.kind)&&!data.accounts.length&&<small>تغییرات را ذخیره کنید. سپس در بخش «حساب‌ها» حساب خود را اضافه کنید.</small>}
       <div className={s.fields}>{fields[c.kind]?.map(k=>{
-        const props={name:c.id+k,defaultValue:String(c.fields[k]??'')};
+        const props={name:c.id+k,defaultValue:String(c.fields[k]??''),required:targets[c.id]!=='skip'&&['payment','receipt','transfer'].includes(c.kind)&&(k==='amount_rial'||k.endsWith('account_id')||k==='occurred_on')};
         const list=k.endsWith('account_id')?data.accounts:k==='stage_id'?data.stages:null;
-        return <label key={k}>{names[k]||k}
+        return <label key={k}>{k==='account_id'&&c.kind==='payment'?'از کدام حساب پرداخت شد؟':k==='account_id'&&c.kind==='receipt'?'به کدام حساب واریز شد؟':names[k]||k}
           {k==='synopsis'||k==='body'?<textarea {...props} rows={5}/>:list?<FormDropdown {...props}><option value="">انتخاب کنید</option>{options(list)}</FormDropdown>:
-          k==='category_code'?<FormDropdown {...props}><option value="">انتخاب دسته</option>{Object.entries(DOC_CATEGORIES).map(([v,l])=><option key={v} value={v}>{l}</option>)}</FormDropdown>:
+          k==='category_code'?<FormDropdown {...props} onChange={v=>setCategories(old=>({...old,[c.id]:v}))}><option value="">انتخاب دسته</option>{Object.entries(DOC_CATEGORIES).map(([v,l])=><option key={v} value={v}>{l}</option>)}</FormDropdown>:
           k==='direction'?<FormDropdown {...props}><option value="">انتخاب</option><option value="issued">صادره</option><option value="received">دریافتی</option></FormDropdown>:
           ['paid','settles'].includes(k)?<FormDropdown {...props}><option value="false">خیر</option><option value="true">بله</option></FormDropdown>:
-          k.endsWith('_on')||k.endsWith('_date')?<FormDate {...props}/>:<input {...props} dir={/_rial$|^sayad_no$/.test(k)?'ltr':'auto'}/>}</label>
+          k.endsWith('_on')||k.endsWith('_date')?<FormDate {...props}/>:<input {...props} inputMode={k.endsWith('_rial')?'numeric':undefined} dir={/_rial$|^sayad_no$|^tracking_no$/.test(k)?'ltr':'auto'}/>}</label>
       })}</div>
+      {c.kind==='document'&&(categories[c.id]??c.fields.category_code)==='purchase'&&<Invoice card={{...c,fields:{...c.fields,category_code:'purchase'}}} edit/>}
+      {['payment','receipt'].includes(c.kind)&&<Destination key={targets[c.id]??'initial'} db={db} ledger={ledger} card={c}
+        person={targets[c.id]??(choice||String(c.fields.draft_target??suggestedTarget(c)))}/>}
       </>}
     </fieldset>)}
     {invalid&&<strong role="alert">{invalid}</strong>}
@@ -784,7 +937,10 @@ function Review({item,data,submit,busy}:{item:RecordItem;data:Dossier;busy:boole
         if(form.reportValidity())save(form,'confirm');
       }}>تأیید و ثبت</button>
       <button className={s.secondarySave} type="submit" disabled={busy}>ذخیرهٔ تغییرات</button>
-      <button type="button" disabled={busy} onClick={()=>{setInvalid('');edit(false)}}>بازگشت</button>
+      <button type="button" disabled={busy} onClick={async e=>{
+        if(e.currentTarget.form?.dataset.reviewDirty&&!(await ask()))return;
+        setInvalid('');setTargets({});setCategories({});edit(false);
+      }}>بازگشت</button>
       {remove}
     </div>
   </form>

@@ -108,7 +108,8 @@ describe('cards', () => {
   it('document categories match the database', () => {
     const sql = readFileSync(join(process.cwd(), 'supabase/migrations/20261110090150_reference_data.sql'), 'utf8');
     const block = sql.slice(sql.indexOf('insert into public.doc_categories'), sql.indexOf('insert into public.doc_disciplines'));
-    const fromSql = Object.fromEntries([...block.matchAll(/\('(\w+)', \d+, '([^']+)'\)/g)].map((m) => [m[1], m[2]]));
+    const additional = readFileSync(join(process.cwd(), 'supabase/migrations/20261110092700_evidence.sql'),'utf8').split(';')[0];
+    const fromSql = Object.fromEntries([...(block+additional).matchAll(/\('(\w+)', \d+, '([^']+)'\)/g)].map((m) => [m[1], m[2]]));
     expect(fromSql).toEqual(DOC_CATEGORIES);
   });
 });

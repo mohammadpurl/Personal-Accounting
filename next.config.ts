@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  devIndicators:false,
   compress:true,
   assetPrefix:process.env.STATIC_CDN_ORIGIN||undefined,
   images:{formats:['image/avif','image/webp']},

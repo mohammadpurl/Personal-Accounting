@@ -1037,3 +1037,31 @@ it('filters queue before paging, normalizes Persian digits and keeps wildcards l
   });
   await asUser(db,STRANGER,async()=>{await expect(db.query("select dossier($1,$2)",[project,JSON.stringify({action:'queue',term:'کیان'})])).rejects.toThrow()});
 });
+
+it('files purchase rows and a summary without spending, and links a slip to both accounts once',async()=>{
+  const lines=[{name:'cement',quantity:'2',unit:'bag',unit_price_rial:'100',line_total_rial:'200'}];
+  const doc=await inboxWithDrafts([{kind:'document',fields:{title:'invoice',category_code:'purchase',invoice_no:'001',line_items:lines,synopsis:'materials',invoice_total_rial:'200'}}],OWNER,'document');
+  const dest=await asUser(db,OWNER,async()=>{
+    const revision=async()=>{
+      const {items}=await one<{items:{id:string;revision:string}[]}>(db,`select dossier($1,'{"action":"queue"}')->'items' items`,[project]);
+      return items.find(i=>i.id===doc.inbox)!.revision;
+    };
+    const body={id:doc.inbox,people:[crew],files:{[doc.drafts[0]]:[doc.media]}};
+    await db.query('select edit_proposal($1,$2)',[project,JSON.stringify({...body,action:'save',revision:await revision(),edits:{[doc.drafts[0]]:{line_items:lines,invoice_no:'002',invoice_total_rial:'200'}}})]);
+    await db.query('select dossier($1,$2)',[project,JSON.stringify({...body,action:'confirm',revision:await revision()})]);
+    expect(await one(db,'select invoice_no,issued_by_person_id from documents where draft_id=$1',[doc.drafts[0]])).toEqual({invoice_no:'002',issued_by_person_id:crew});
+    expect(await one(db,'select synopsis,line_items,is_financial from documents where draft_id=$1',[doc.drafts[0]])).toEqual({synopsis:'materials',line_items:lines,is_financial:true});
+    expect((await db.query('select id from transactions where draft_id=$1',[doc.drafts[0]])).rows).toHaveLength(0);
+    return (await one<{id:string}>(db,`insert into accounts
+      (ledger_id,name,kind,bank_name,ownership,holder_name,holder_person_id,card_number)
+      select $1,'supplier bank','bank','test','person',full_name,id,'6104000000001234' from people where id=$2 returning id`,[project,crew])).id;
+  });
+  const slip=await inboxWithDrafts([{kind:'payment',fields:{amount_rial:'200',account_id:bank,destination_number:'۶۱۰۴ ۰۰۰۰ ۰۰۰۰ ۱۲۳۴'}}],OWNER,'image');
+  await asUser(db,OWNER,async()=>{
+    await expect(db.query('select confirm_inbox($1,$2,$3)',[slip.inbox,slip.drafts,JSON.stringify({[slip.drafts[0]]:{person_id:rezaei}})])).rejects.toThrow();
+    await db.query('select confirm_inbox($1,$2,$3)',[slip.inbox,slip.drafts,JSON.stringify({[slip.drafts[0]]:{attachments:[slip.media]}})]);
+    expect((await db.query('select account_id,person_id,destination_account_id,amount_rial::text from transactions where draft_id=$1',[slip.drafts[0]])).rows)
+      .toEqual([{account_id:bank,person_id:crew,destination_account_id:dest,amount_rial:'-200'}]);
+    for(const id of [bank,dest])expect((await db.query('select confirmed from bank_receipts($1) where file_id=$2',[id,slip.media])).rows).toEqual([{confirmed:true}]);
+  });
+});

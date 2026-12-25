@@ -4,6 +4,7 @@ import {summary,type Dossier} from '../lib/dossier';
 import {destination,approvable,moneyText,parseCorrection,preview} from '../lib/review-text';
 import type {PersonalBot} from './personal-bots';
 import {chequeQuestions,chequeText,parseChequeReply} from '../lib/cheque';
+import {resumeGuide} from './telegram-assistant';
 
 type Review=Dossier & {message:string;spoken:boolean};
 function review(db:SupabaseClient,b:PersonalBot){
@@ -75,7 +76,8 @@ export async function deliverReview(db:SupabaseClient,b:PersonalBot,api:BotApi){
     for(const f of i.files)if(f.transcript)await chunks(api,b.chat_id,'متن ویس\n'+f.transcript,d.message);
     if(i.files.some(f=>f.transcript))await call('spoken',{id:i.id});
   }
-  if(i.status==='failed')await api.send(b.chat_id,'پردازش ناموفق بود. اصل پیام در داشبورد محفوظ است.',{inline_keyboard:[[deleteButton(i,'حذف از صف بررسی')]]},d.message);
+  if(['ready','failed'].includes(i.status)&&!i.cards.length)await resumeGuide(db,b,api,i.id);
+  else if(i.status==='failed')await api.send(b.chat_id,'پردازش ناموفق بود. اصل پیام در داشبورد محفوظ است.',{inline_keyboard:[[deleteButton(i,'حذف از صف بررسی')]]},d.message);
   else if(i.status==='ready')await show(api,b.chat_id,d);
   else return;
   await call('sent',{id:i.id});

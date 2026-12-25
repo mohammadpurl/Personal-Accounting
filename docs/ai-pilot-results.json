@@ -1,0 +1,616 @@
+[
+  {
+    "id": "slip-1",
+    "model": "gpt-5.4-mini",
+    "ms": 5471,
+    "input": 3491,
+    "cached": 0,
+    "output": 335,
+    "images": 1,
+    "usd": 0.00412575,
+    "issues": [
+      "kind"
+    ]
+  },
+  {
+    "id": "slip-1",
+    "model": "gpt-6-astra",
+    "ms": 10779,
+    "input": 3742,
+    "cached": 0,
+    "output": 621,
+    "images": 1,
+    "usd": 0.06847,
+    "issues": []
+  },
+  {
+    "id": "invoice-1",
+    "model": "gpt-6-astra",
+    "ms": 7559,
+    "input": 3742,
+    "cached": 2933,
+    "output": 586,
+    "images": 1,
+    "usd": 0.040323,
+    "issues": []
+  },
+  {
+    "id": "invoice-1",
+    "model": "gpt-5.4-mini",
+    "ms": 2988,
+    "input": 3491,
+    "cached": 0,
+    "output": 487,
+    "images": 1,
+    "usd": 0.00480975,
+    "issues": []
+  },
+  {
+    "id": "cheque-1",
+    "model": "gpt-5.4-mini",
+    "ms": 2530,
+    "input": 3491,
+    "cached": 0,
+    "output": 342,
+    "images": 1,
+    "usd": 0.00415725,
+    "issues": []
+  },
+  {
+    "id": "cheque-1",
+    "model": "gpt-6-astra",
+    "ms": 7652,
+    "input": 3742,
+    "cached": 2933,
+    "output": 664,
+    "images": 1,
+    "usd": 0.044223,
+    "issues": []
+  },
+  {
+    "id": "spoken-1",
+    "model": "gpt-6-astra",
+    "ms": 4037,
+    "input": 2954,
+    "cached": 2933,
+    "output": 316,
+    "images": 0,
+    "usd": 0.018943,
+    "issues": []
+  },
+  {
+    "id": "spoken-1",
+    "model": "gpt-5.4-mini",
+    "ms": 1494,
+    "input": 2703,
+    "cached": 0,
+    "output": 222,
+    "images": 0,
+    "usd": 0.00302625,
+    "issues": []
+  },
+  {
+    "id": "negative-1",
+    "model": "gpt-5.4-mini",
+    "ms": 1907,
+    "input": 2703,
+    "cached": 2560,
+    "output": 276,
+    "images": 0,
+    "usd": 0.00154125,
+    "issues": []
+  },
+  {
+    "id": "negative-1",
+    "model": "gpt-6-astra",
+    "ms": 6178,
+    "input": 2954,
+    "cached": 2933,
+    "output": 408,
+    "images": 0,
+    "usd": 0.023543,
+    "issues": []
+  },
+  {
+    "id": "slip-2",
+    "model": "gpt-5.4-mini",
+    "ms": 2700,
+    "input": 3491,
+    "cached": 2560,
+    "output": 383,
+    "images": 1,
+    "usd": 0.00261375,
+    "issues": [],
+    "kinds": [
+      "receipt"
+    ],
+    "warnings": [
+      "account_id"
+    ]
+  },
+  {
+    "id": "slip-2",
+    "model": "gpt-6-astra",
+    "ms": 9621,
+    "input": 3742,
+    "cached": 2933,
+    "output": 722,
+    "images": 1,
+    "usd": 0.047123,
+    "issues": [],
+    "kinds": [
+      "receipt"
+    ],
+    "warnings": [
+      "account_id",
+      "kind"
+    ]
+  },
+  {
+    "id": "slip-3",
+    "model": "gpt-6-astra",
+    "ms": 12387,
+    "input": 3742,
+    "cached": 2933,
+    "output": 1010,
+    "images": 1,
+    "usd": 0.061523,
+    "issues": [],
+    "kinds": [
+      "payment"
+    ],
+    "warnings": [
+      "kind",
+      "account_id"
+    ]
+  },
+  {
+    "id": "slip-3",
+    "model": "gpt-5.4-mini",
+    "ms": 2392,
+    "input": 3491,
+    "cached": 2560,
+    "output": 362,
+    "images": 1,
+    "usd": 0.00251925,
+    "issues": [],
+    "kinds": [
+      "payment"
+    ],
+    "warnings": [
+      "account_id",
+      "method"
+    ]
+  },
+  {
+    "id": "invoice-2",
+    "model": "gpt-5.4-mini",
+    "ms": 2801,
+    "input": 3491,
+    "cached": 2560,
+    "output": 495,
+    "images": 1,
+    "usd": 0.00311775,
+    "issues": [],
+    "kinds": [
+      "document"
+    ],
+    "warnings": []
+  },
+  {
+    "id": "invoice-2",
+    "model": "gpt-6-astra",
+    "ms": 6227,
+    "input": 3742,
+    "cached": 2933,
+    "output": 737,
+    "images": 1,
+    "usd": 0.047873,
+    "issues": [],
+    "kinds": [
+      "document"
+    ],
+    "warnings": []
+  },
+  {
+    "id": "cheque-2",
+    "model": "gpt-6-astra",
+    "ms": 7415,
+    "input": 3742,
+    "cached": 2933,
+    "output": 610,
+    "images": 1,
+    "usd": 0.041523,
+    "issues": [],
+    "kinds": [
+      "cheque"
+    ],
+    "warnings": [
+      "account_id"
+    ]
+  },
+  {
+    "id": "cheque-2",
+    "model": "gpt-5.4-mini",
+    "ms": 2610,
+    "input": 3491,
+    "cached": 2560,
+    "output": 410,
+    "images": 1,
+    "usd": 0.00273525,
+    "issues": [],
+    "kinds": [
+      "cheque"
+    ],
+    "warnings": [
+      "person_id",
+      "account_id"
+    ]
+  },
+  {
+    "id": "unclear-1",
+    "model": "gpt-5.4-mini",
+    "ms": 2234,
+    "input": 3491,
+    "cached": 2560,
+    "output": 353,
+    "images": 1,
+    "usd": 0.00247875,
+    "issues": [],
+    "kinds": [
+      "payment"
+    ],
+    "warnings": [
+      "amount"
+    ]
+  },
+  {
+    "id": "unclear-1",
+    "model": "gpt-6-astra",
+    "ms": 9033,
+    "input": 3742,
+    "cached": 2933,
+    "output": 727,
+    "images": 1,
+    "usd": 0.047373,
+    "issues": [
+      "kind"
+    ],
+    "kinds": [
+      "document"
+    ],
+    "warnings": [
+      "amount"
+    ]
+  },
+  {
+    "id": "duplicate-1",
+    "model": "gpt-6-astra",
+    "ms": 11781,
+    "input": 4542,
+    "cached": 2933,
+    "output": 862,
+    "images": 2,
+    "usd": 0.062123,
+    "issues": [],
+    "kinds": [
+      "payment"
+    ],
+    "warnings": [
+      "kind",
+      "account_id"
+    ]
+  },
+  {
+    "id": "duplicate-1",
+    "model": "gpt-5.4-mini",
+    "ms": 2378,
+    "input": 4291,
+    "cached": 2560,
+    "output": 366,
+    "images": 2,
+    "usd": 0.00313725,
+    "issues": [],
+    "kinds": [
+      "payment"
+    ],
+    "warnings": [
+      "from_account_id"
+    ]
+  },
+  {
+    "id": "spoken-2",
+    "model": "gpt-5.4-mini",
+    "ms": 1951,
+    "input": 2709,
+    "cached": 2560,
+    "output": 306,
+    "images": 0,
+    "usd": 0.00168075,
+    "issues": [],
+    "kinds": [
+      "receipt"
+    ],
+    "warnings": [
+      "amount",
+      "account_id"
+    ]
+  },
+  {
+    "id": "spoken-2",
+    "model": "gpt-6-astra",
+    "ms": 3910,
+    "input": 2960,
+    "cached": 2933,
+    "output": 383,
+    "images": 0,
+    "usd": 0.022353,
+    "issues": [],
+    "kinds": [
+      "receipt"
+    ],
+    "warnings": [
+      "account_id"
+    ]
+  },
+  {
+    "id": "spoken-3",
+    "model": "gpt-6-astra",
+    "ms": 4328,
+    "input": 2960,
+    "cached": 2933,
+    "output": 398,
+    "images": 0,
+    "usd": 0.023103,
+    "issues": [],
+    "kinds": [
+      "work_log"
+    ],
+    "warnings": [
+      "person_id"
+    ]
+  },
+  {
+    "id": "spoken-3",
+    "model": "gpt-5.4-mini",
+    "ms": 1602,
+    "input": 2709,
+    "cached": 2560,
+    "output": 259,
+    "images": 0,
+    "usd": 0.00146925,
+    "issues": [],
+    "kinds": [
+      "work_log"
+    ],
+    "warnings": []
+  },
+  {
+    "id": "spoken-4",
+    "model": "gpt-5.4-mini",
+    "ms": 1638,
+    "input": 2704,
+    "cached": 2560,
+    "output": 223,
+    "images": 0,
+    "usd": 0.0013035,
+    "issues": [],
+    "kinds": [
+      "transfer"
+    ],
+    "warnings": []
+  },
+  {
+    "id": "spoken-4",
+    "model": "gpt-6-astra",
+    "ms": 2660,
+    "input": 2955,
+    "cached": 2933,
+    "output": 257,
+    "images": 0,
+    "usd": 0.016003,
+    "issues": [],
+    "kinds": [
+      "transfer"
+    ],
+    "warnings": []
+  },
+  {
+    "id": "negative-3",
+    "model": "gpt-6-astra",
+    "ms": 3554,
+    "input": 2956,
+    "cached": 2933,
+    "output": 372,
+    "images": 0,
+    "usd": 0.021763,
+    "issues": [],
+    "kinds": [
+      "unknown"
+    ],
+    "warnings": []
+  },
+  {
+    "id": "negative-3",
+    "model": "gpt-5.4-mini",
+    "ms": 1502,
+    "input": 2705,
+    "cached": 2560,
+    "output": 224,
+    "images": 0,
+    "usd": 0.00130875,
+    "issues": [],
+    "kinds": [
+      "unknown"
+    ],
+    "warnings": []
+  },
+  {
+    "id": "unclear-2",
+    "model": "gpt-5.4-mini",
+    "ms": 1978,
+    "input": 2710,
+    "cached": 2560,
+    "output": 295,
+    "images": 0,
+    "usd": 0.001632,
+    "issues": [],
+    "kinds": [
+      "payment"
+    ],
+    "warnings": [
+      "amount",
+      "method",
+      "account_id"
+    ]
+  },
+  {
+    "id": "unclear-2",
+    "model": "gpt-6-astra",
+    "ms": 4020,
+    "input": 2961,
+    "cached": 2933,
+    "output": 336,
+    "images": 0,
+    "usd": 0.020013,
+    "issues": [],
+    "kinds": [
+      "payment"
+    ],
+    "warnings": [
+      "amount",
+      "account_id"
+    ]
+  },
+  {
+    "id": "duplicate-2",
+    "model": "gpt-6-astra",
+    "ms": 7748,
+    "input": 3761,
+    "cached": 2933,
+    "output": 695,
+    "images": 1,
+    "usd": 0.045963,
+    "issues": [],
+    "kinds": [
+      "receipt"
+    ],
+    "warnings": [
+      "account_id"
+    ]
+  },
+  {
+    "id": "duplicate-2",
+    "model": "gpt-5.4-mini",
+    "ms": 2211,
+    "input": 3510,
+    "cached": 2560,
+    "output": 388,
+    "images": 1,
+    "usd": 0.0026505,
+    "issues": [],
+    "kinds": [
+      "receipt"
+    ],
+    "warnings": []
+  },
+  {
+    "id": "cheque-3",
+    "model": "gpt-5.4-mini",
+    "ms": 2468,
+    "input": 3491,
+    "cached": 2560,
+    "output": 425,
+    "images": 1,
+    "usd": 0.00280275,
+    "issues": [],
+    "kinds": [
+      "cheque"
+    ],
+    "warnings": [
+      "title",
+      "bank",
+      "person_id"
+    ]
+  },
+  {
+    "id": "cheque-3",
+    "model": "gpt-6-astra",
+    "ms": 6734,
+    "input": 3742,
+    "cached": 2933,
+    "output": 587,
+    "images": 1,
+    "usd": 0.040373,
+    "issues": [],
+    "kinds": [
+      "cheque"
+    ],
+    "warnings": [
+      "kind"
+    ]
+  },
+  {
+    "id": "invoice-3",
+    "model": "gpt-6-astra",
+    "ms": 6942,
+    "input": 3742,
+    "cached": 2933,
+    "output": 696,
+    "images": 1,
+    "usd": 0.045823,
+    "issues": [],
+    "kinds": [
+      "document"
+    ],
+    "warnings": []
+  },
+  {
+    "id": "invoice-3",
+    "model": "gpt-5.4-mini",
+    "ms": 2619,
+    "input": 3491,
+    "cached": 2560,
+    "output": 415,
+    "images": 1,
+    "usd": 0.00275775,
+    "issues": [],
+    "kinds": [
+      "document"
+    ],
+    "warnings": []
+  },
+  {
+    "id": "slip-4",
+    "model": "gpt-5.4-mini",
+    "ms": 2354,
+    "input": 3491,
+    "cached": 2560,
+    "output": 346,
+    "images": 1,
+    "usd": 0.00244725,
+    "issues": [],
+    "kinds": [
+      "receipt"
+    ],
+    "warnings": []
+  },
+  {
+    "id": "slip-4",
+    "model": "gpt-6-astra",
+    "ms": 7465,
+    "input": 3742,
+    "cached": 2933,
+    "output": 702,
+    "images": 1,
+    "usd": 0.046123,
+    "issues": [],
+    "kinds": [
+      "receipt"
+    ],
+    "warnings": [
+      "account_id",
+      "kind"
+    ]
+  }
+]

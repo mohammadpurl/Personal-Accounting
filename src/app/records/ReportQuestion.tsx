@@ -60,7 +60,7 @@ function Evidence({db,ledger,source}:{source:Source}&Props){
   </details>
 }
 
-export default function ReportQuestion({db,ledger}:Props){
+export default function ReportQuestion({db,ledger,ai}:Props&{ai:boolean}){
   const [query,setQuery]=useState('');
   const [answer,setAnswer]=useState<Answer>();
   const [busy,setBusy]=useState(false);
@@ -105,7 +105,7 @@ export default function ReportQuestion({db,ledger}:Props){
       {busy?'در حال دریافت گزارش تازه…':answer&&!answer.error?(answer.choices?'یک گزینه را انتخاب کنید.':'پاسخ آماده است.') :''}
     </div>
     {answer&&<div className={s.answer} role={answer.error?'alert':undefined}>{answer.text}</div>}
-    {process.env.NEXT_PUBLIC_REPORT_AI==='1'&&answer&&!answer.error&&!answer.choices&&
+    {ai&&process.env.NEXT_PUBLIC_REPORT_AI==='1'&&answer&&!answer.error&&!answer.choices&&
       <Explanation db={db} ledger={ledger} query={submitted}/>}
     {answer?.choices?.map(c=><button key={c.query} onClick={()=>{input.current?.focus();void submit(c.query)}}>
       <bdi>{c.label}</bdi><bdi dir="ltr">#{c.code}</bdi>
